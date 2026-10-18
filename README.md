@@ -14,6 +14,22 @@ Recruitment scam verbatim, verified locally:
                  local case file (PostgreSQL), exportable as JSON
 ```
 
+## Screenshots
+
+**The verdict — a full forensic report with risk score, evidence, and next steps:**
+
+![Forensic verdict report](docs/screenshots/verdict-report.png)
+
+**The landing page:**
+
+![Landing page](docs/screenshots/landing.png)
+
+**Mobile — every case one ☰ tap away in the drawer:**
+
+![Mobile case drawer](docs/screenshots/mobile-drawer.png)
+
+*All screenshots use synthetic demo data — no real recruitment posts are included in this repository.*
+
 **Why:** job-recruitment fraud runs on urgency and isolation. RVI's design answer is evidence-first verification that runs on *your* machine, shows *all* of its reasoning — including what it could **not** check — and never presents a verdict as a guarantee. Read the design philosophy in [docs/HONESTY.md](docs/HONESTY.md).
 
 ---
