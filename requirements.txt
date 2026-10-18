@@ -1,0 +1,12 @@
+# Runtime dependencies for the FastAPI app, async worker, and local MCP adapter.
+fastapi>=0.115,<1
+uvicorn[standard]>=0.30,<1
+pydantic>=2.8,<3
+sqlalchemy>=2.0,<3
+alembic>=1.13,<2
+psycopg[binary]>=3.2,<4
+celery[redis]>=5.4,<6
+mcp[cli]>=2,<3
+httpx>=0.27,<1
+# Offline OCR fallback (screenshots without an AI key).
+rapidocr-onnxruntime>=1.3,<2

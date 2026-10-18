@@ -1,0 +1,22 @@
+# Secrets & local state
+.env
+backend/ai_settings.json
+*.sqlite3
+*.db
+backups/
+*.log
+
+# Python
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.mypy_cache/
+.rpy_cache/
+
+# Node / builds
+frontend/node_modules/
+frontend/dist/
+frontend/*.tsbuildinfo
+
+# Evaluation run outputs
+evaluation/results-*.json
