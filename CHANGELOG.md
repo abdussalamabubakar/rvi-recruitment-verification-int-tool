@@ -1,5 +1,30 @@
 # Changelog
 
+## Unreleased
+
+Engineering hardening, phase 1: the trust boundary moves into application
+code. In short: the model proposes, and RVI decides what of it may stand.
+
+- Tests share one scratch-environment bootstrap (disposable SQLite database,
+  eager task queue, scratch settings file) and an offline guard, so no test can
+  reach a real provider key or the network.
+- Model output must satisfy a strict, versioned contract (`verdict-v1`).
+  Malformed, extra-field, mistyped, out-of-range, or oversized output is
+  rejected, not repaired. Structured output is requested from the provider,
+  with one compatible fallback for models that do not offer it.
+- Deterministic prompt-injection detector: fixed instruction-shaped phrase
+  patterns across several languages and encodings, plus an integrity probe
+  planted inside untrusted material. A hit is recorded as evidence and raises
+  the risk floor; it is never obeyed.
+- Everything untrusted that reaches the model (submitted text, OCR output,
+  notes, fetched page titles) travels as a labelled, size-capped, escaped
+  evidence block with an ID the model can cite.
+- Policy layer with asymmetric authority: hard signals set a floor on the risk
+  score and rule out a LEGIT verdict; a LEGIT verdict must cite evidence that
+  was actually provided; every adjustment is stored and explained.
+- Hard rules: an employer describing its own payroll ("we will deposit the
+  funds") no longer trips the money-movement signal, and "forward this
+  payment" is now caught.
 ## 1.0.0 — 2026-10-18
 
 First open-source release of RVI — Recruitment Verification & Intelligence.

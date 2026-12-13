@@ -27,9 +27,21 @@ class RequestShapedPositiveTests(unittest.TestCase):
         for text in (
             "You will receive the payment and forward the funds to our partner.",
             "Deposit the check and transfer the money minus your commission.",
+            "Kindly forward this payment to the account below.",
+            "They asked me to forward the funds to a wallet.",
+            "We need you to receive the payment and send it on.",
         ):
             with self.subTest(text=text):
                 self.assertIn("hard.money_movement", hits(text))
+
+    def test_an_employer_describing_its_own_payroll_is_not_an_ask(self) -> None:
+        for text in (
+            "We will deposit the funds on the 28th of each month.",
+            "Our finance team will process the payment once onboarding is complete.",
+            "The company will transfer the payment after your first month.",
+        ):
+            with self.subTest(text=text):
+                self.assertEqual(hits(text), [])
 
     def test_pay_to_withdraw_and_task_schemes(self) -> None:
         for text in (

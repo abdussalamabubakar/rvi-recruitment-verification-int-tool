@@ -8,8 +8,10 @@ fee".
 
 The rules here are therefore **request-shaped**. A hard signal fires only when
 the message asks for something, and never when the ask is negated in the same
-clause ("no training fee", "we never ask for your password"). Each hit feeds
-the policy layer's risk floor, where the model cannot go below it.
+clause ("no training fee", "we never ask for your password") or when the same
+clause shows someone other than the recipient doing the action ("we will deposit
+the funds"). Each hit feeds the policy layer's risk floor, where the model
+cannot go below it.
 
 Like every deterministic rule here, these are English-language phrase
 patterns. They miss paraphrases and other languages, and they can be wrong.
@@ -35,6 +37,9 @@ class HardRule:
     explanation: str
     limitations: str
     patterns: tuple[re.Pattern[str], ...]
+    # When set, a match is skipped if its own clause shows someone other than
+    # the recipient doing the action ("we will deposit the funds").
+    other_party_subject: re.Pattern[str] | None = None
 
 
 @dataclass(frozen=True)
@@ -70,7 +75,9 @@ HARD_RULES: tuple[HardRule, ...] = (
         limitations=_COMMON_LIMITATIONS,
         patterns=(
             re.compile(r"(?i)\b" + _PAY_VERB + r"[^.!?\n;]{0,45}\b" + _FEE_NOUN + _NOT_A_LETTER),
-            re.compile(r"(?i)\b(?:pay|send|transfer|deposit|wire|purchase|remit|settle|cover)\b[^.!?\n;]{0,30}\b(?:the|a|an|your|their|this|that)\s+(?:fee|fees|deposit|payment|charge)" + _NOT_A_LETTER),
+            # "transfer" is left to the money-movement rule: "the company will
+            # transfer the payment after your first month" is payroll, not a fee.
+            re.compile(r"(?i)\b(?:pay|send|deposit|wire|purchase|remit|settle|cover)\b[^.!?\n;]{0,30}\b(?:the|a|an|your|their|this|that)\s+(?:fee|fees|deposit|payment|charge)" + _NOT_A_LETTER),
             re.compile(r"(?i)\bfees?\b[^.!?\n;]{0,30}\b(?:required|mandatory|compulsory|must be paid|payable|due before|needed|non-?refundable)" + _NOT_A_LETTER),
             re.compile(r"(?i)\b(?:upfront|advance|advanced|initial|first)\s+(?:payment|fee|deposit|payment of)\b"),
         ),
@@ -80,7 +87,12 @@ HARD_RULES: tuple[HardRule, ...] = (
         explanation="The message asks the recipient to receive, move, or convert money. Forwarding payments for a stranger is the money-mule pattern.",
         limitations=_COMMON_LIMITATIONS,
         patterns=(
-            re.compile(r"(?i)\b(?:receive|deposit|cash|process|transfer|forward|withdraw|convert)\s+(?:the\s+)?(?:money|funds?|payments?|checks?|cheques?|transfers?)\b"),
+            re.compile(r"(?i)\b(?:receive|deposit|cash|process|transfer|forward|withdraw|convert)\s+(?:(?:the|this|that|a|an)\s+)?(?:money|funds?|payments?|checks?|cheques?|transfers?)\b"),
+        ),
+        # "We will deposit the funds on the 28th" is an employer describing its
+        # own payroll; the money-mule pattern is an ask aimed at the recipient.
+        other_party_subject=re.compile(
+            r"(?i)\b(?:i|we|us|our|my|the company|company|the employer|employer|the firm|firm|they|he|she|it)\b[^.!?\n;,]*$"
         ),
     ),
     HardRule(
@@ -112,15 +124,29 @@ _NEGATION_RE = re.compile(
 )
 NEGATION_WINDOW = 60
 
+# The person a request is aimed at. When they appear between the other party
+# and the verb, the sentence is still an ask ("we need you to transfer").
+_RECIPIENT_RE = re.compile(r"(?i)\b(?:you|me|yourself|myself)\b")
+
+
+def clause_prefix(text: str, start: int) -> str:
+    """The words before ``start`` inside its own clause."""
+    boundary = _CLAUSE_BREAK_RE.search(text, max(0, start - 400), start)
+    clause_start = boundary.end() if boundary is not None else 0
+    return text[clause_start:start]
+
 
 def is_negated(text: str, start: int) -> bool:
     """True when a negation cue precedes ``start`` within the same clause."""
-    clause_start = 0
-    boundary = _CLAUSE_BREAK_RE.search(text, max(0, start - 400), start)
-    if boundary is not None:
-        clause_start = boundary.end()
-    prefix = text[clause_start:start][-NEGATION_WINDOW:]
-    return _NEGATION_RE.search(prefix) is not None
+    return _NEGATION_RE.search(clause_prefix(text, start)[-NEGATION_WINDOW:]) is not None
+
+
+def _is_other_partys_action(text: str, start: int, subject: re.Pattern[str]) -> bool:
+    """True when the same clause names someone other than the recipient as the
+    one acting, without turning to the recipient on the way."""
+    prefix = clause_prefix(text, start)
+    found = subject.search(prefix)
+    return found is not None and _RECIPIENT_RE.search(prefix, found.start()) is None
 
 
 def find_hard_signals(text: str) -> list[HardHit]:
@@ -133,6 +159,8 @@ def find_hard_signals(text: str) -> list[HardHit]:
         for pattern in rule.patterns:
             for match in pattern.finditer(scanned):
                 if is_negated(scanned, match.start()):
+                    continue
+                if rule.other_party_subject is not None and _is_other_partys_action(scanned, match.start(), rule.other_party_subject):
                     continue
                 excerpt = re.sub(r"\s+", " ", scanned[max(0, match.start() - 20) : match.end() + 20]).strip()
                 hits.append(HardHit(rule.rule_id, excerpt[:140]))
