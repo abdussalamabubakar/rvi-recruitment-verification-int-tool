@@ -7,6 +7,7 @@ import unittest
 from unittest.mock import patch
 
 import httpx
+
 from environment import (
     COMPROMISED,
     FakeModel,
@@ -20,11 +21,12 @@ from environment import (
 
 bootstrap_scratch_env()
 
+from fastapi.testclient import TestClient  # noqa: E402
+
 from app import contract  # noqa: E402
 from app.ai import provider  # noqa: E402
 from app.ai.steering import CITATION_RULES, DEFENSE_INSTRUCTIONS, FORENSIC_WRAPPER  # noqa: E402
 from app.main import app  # noqa: E402
-from fastapi.testclient import TestClient  # noqa: E402
 
 prepare_database()
 

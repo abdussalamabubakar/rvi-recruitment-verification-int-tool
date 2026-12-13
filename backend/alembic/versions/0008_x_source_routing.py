@@ -7,8 +7,9 @@ Revision ID: 0009
 Revises: 0008
 Create Date: 2026-10-06
 """
-from alembic import op
 import sqlalchemy as sa
+
+from alembic import op
 
 revision = "0008_x_source_routing"
 down_revision = "0007_case_kinds"

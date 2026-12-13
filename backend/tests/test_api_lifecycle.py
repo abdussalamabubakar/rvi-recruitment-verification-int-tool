@@ -11,6 +11,8 @@ from environment import bootstrap_scratch_env, prepare_database, use_offline_net
 
 bootstrap_scratch_env()
 
+from fastapi.testclient import TestClient  # noqa: E402
+
 from app.db import SessionLocal  # noqa: E402
 from app.main import app  # noqa: E402
 from app.models import (  # noqa: E402
@@ -22,7 +24,6 @@ from app.models import (  # noqa: E402
     LinkCheck,
     Signal,
 )
-from fastapi.testclient import TestClient  # noqa: E402
 
 prepare_database()
 

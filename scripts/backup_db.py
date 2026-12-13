@@ -3,10 +3,10 @@ from __future__ import annotations
 
 import argparse
 import os
-from datetime import datetime, timezone
-from pathlib import Path
 import subprocess
 import sys
+from datetime import UTC, datetime
+from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -15,7 +15,7 @@ def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--output", type=Path, help="backup path (defaults to backups/recruitment-<UTC>.dump)")
     args = parser.parse_args()
-    stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
+    stamp = datetime.now(UTC).strftime("%Y%m%dT%H%M%SZ")
     destination = (args.output or ROOT / "backups" / f"recruitment-{stamp}.dump").resolve()
     partial = destination.with_name(destination.name + ".partial")
     if destination.exists() or partial.exists():

@@ -27,7 +27,9 @@ def _validated_addresses(hostname: str) -> list[str]:
     try:
         infos = socket.getaddrinfo(hostname, None)
     except OSError as exc:
-        raise ValueError(f"DNS lookup failed ({exc.__class__.__name__})")
+        # The cause is named by its class only. The resolver's own error text can
+        # echo the name that was looked up, so it is not kept on the exception.
+        raise ValueError(f"DNS lookup failed ({exc.__class__.__name__})") from None
     addresses = sorted({info[4][0] for info in infos})
     if not addresses:
         raise ValueError("DNS returned no addresses")

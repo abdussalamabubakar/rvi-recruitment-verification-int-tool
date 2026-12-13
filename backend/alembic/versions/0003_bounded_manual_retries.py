@@ -1,6 +1,7 @@
 """Track bounded user-requested retries for each collection run."""
-from alembic import op
 import sqlalchemy as sa
+
+from alembic import op
 
 revision = "0003_bounded_manual_retries"
 down_revision = "0002_evidence_relation"

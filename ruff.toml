@@ -1,0 +1,15 @@
+# Lint rules for the whole repository: backend, CLI, evaluation, and scripts.
+# CI runs `ruff check .`; the same command works locally.
+target-version = "py312"
+# Long lines are allowed (E501 is off), so this only sets where isort wraps.
+line-length = 120
+# Where our own modules live, so `app` and the tests' `environment` are sorted
+# as first-party rather than as third-party packages.
+src = ["backend", "backend/tests"]
+
+[lint]
+select = ["F", "E", "W", "B", "I", "UP", "C4", "SIM"]
+ignore = [
+    "E501",  # line length: one complete statement beats an arbitrary wrap
+    "B008",  # FastAPI's Depends() in an argument default is the framework's idiom
+]

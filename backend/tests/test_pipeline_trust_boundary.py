@@ -21,6 +21,7 @@ import unittest
 from unittest import mock
 
 import httpx
+
 from environment import (
     CANARY_RE,
     COMPROMISED,
@@ -38,6 +39,8 @@ from environment import (
 
 bootstrap_scratch_env()
 
+from fastapi.testclient import TestClient  # noqa: E402
+
 from app import contract, policy  # noqa: E402
 from app.ai import provider  # noqa: E402
 from app.ai import settings as ai_settings  # noqa: E402
@@ -52,7 +55,6 @@ from app.models import (  # noqa: E402
     Investigation,
 )
 from app.services import USER_CLAIM_WHERE, collect_investigation  # noqa: E402
-from fastapi.testclient import TestClient  # noqa: E402
 
 prepare_database()
 

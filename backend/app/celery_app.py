@@ -1,9 +1,11 @@
+from datetime import UTC, datetime
+
 from celery import Celery
-from datetime import datetime, timezone
-from .config import CELERY_BROKER_URL, CELERY_RESULT_BACKEND, CELERY_TASK_ALWAYS_EAGER
 from kombu.exceptions import OperationalError as BrokerOperationalError
 from redis.exceptions import ConnectionError as RedisConnectionError
 from sqlalchemy.exc import OperationalError as DatabaseOperationalError
+
+from .config import CELERY_BROKER_URL, CELERY_RESULT_BACKEND, CELERY_TASK_ALWAYS_EAGER
 
 celery = Celery("recruitment_tool", broker=CELERY_BROKER_URL, backend=CELERY_RESULT_BACKEND)
 celery.conf.update(
@@ -41,7 +43,7 @@ def collect_task(self, investigation_id: str):
             if investigation is not None and run is not None:
                 investigation.run_status = "failed"
                 run.status = "failed"
-                run.completed_at = datetime.now(timezone.utc)
+                run.completed_at = datetime.now(UTC)
                 run.source_outcomes = {"local_text_rules": "failed"}
                 session.commit()
         raise
@@ -70,7 +72,7 @@ def verify_task(self, investigation_id: str):
             if investigation is not None and run is not None:
                 investigation.run_status = "failed"
                 run.status = "failed"
-                run.completed_at = datetime.now(timezone.utc)
+                run.completed_at = datetime.now(UTC)
                 run.source_outcomes = {"ai_verification": "unexpected task failure"}
                 session.commit()
         raise
@@ -99,7 +101,7 @@ def text_pipeline_task(self, investigation_id: str, message: str):
             if investigation is not None and run is not None and run.status == "running":
                 investigation.run_status = "failed"
                 run.status = "failed"
-                run.completed_at = datetime.now(timezone.utc)
+                run.completed_at = datetime.now(UTC)
                 run.source_outcomes = {"local_text_rules": "failed"}
                 session.commit()
         raise
@@ -128,7 +130,7 @@ def reverdict_task(self, investigation_id: str):
             if investigation is not None and run is not None:
                 investigation.run_status = "failed"
                 run.status = "failed"
-                run.completed_at = datetime.now(timezone.utc)
+                run.completed_at = datetime.now(UTC)
                 run.source_outcomes = {"reverdict": "unexpected task failure"}
                 session.commit()
         raise

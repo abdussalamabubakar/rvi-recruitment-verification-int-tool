@@ -1,6 +1,7 @@
 """Add per-link check results for verification cases."""
-from alembic import op
 import sqlalchemy as sa
+
+from alembic import op
 
 revision = "0006_link_checks"
 down_revision = "0005_investigation_archived"

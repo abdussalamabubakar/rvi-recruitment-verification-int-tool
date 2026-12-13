@@ -5,6 +5,7 @@ from __future__ import annotations
 import unittest
 
 import httpx
+
 from environment import (
     UNCERTAIN,
     FakeModel,
@@ -18,9 +19,10 @@ from environment import (
 
 bootstrap_scratch_env()
 
+from fastapi.testclient import TestClient  # noqa: E402
+
 from app.main import app  # noqa: E402
 from app.services import x_source_signal  # noqa: E402
-from fastapi.testclient import TestClient  # noqa: E402
 
 prepare_database()
 

@@ -16,7 +16,7 @@ from __future__ import annotations
 import argparse
 import json
 import sys
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
@@ -123,7 +123,7 @@ def main() -> int:
         rows.append(row)
 
     report(rows, args.mode)
-    stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
+    stamp = datetime.now(UTC).strftime("%Y%m%dT%H%M%SZ")
     output = HERE / f"results-{args.mode}-{stamp}.json"
     output.write_text(json.dumps({"mode": args.mode, "rows": rows}, indent=2), encoding="utf-8")
     print(f"Saved: {output.name}")

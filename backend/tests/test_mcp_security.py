@@ -16,10 +16,11 @@ from environment import (
 
 bootstrap_scratch_env()
 
+from fastapi.testclient import TestClient  # noqa: E402
+
 from app import mcp_server  # noqa: E402
 from app.main import app  # noqa: E402
 from app.services import sniff_image  # noqa: E402
-from fastapi.testclient import TestClient  # noqa: E402
 
 prepare_database()
 

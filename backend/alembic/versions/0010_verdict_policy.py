@@ -15,6 +15,7 @@ Revises: 0009_forensic_report
 Create Date: 2026-12-13
 """
 import sqlalchemy as sa
+
 from alembic import op
 
 revision = "0010_verdict_policy"
