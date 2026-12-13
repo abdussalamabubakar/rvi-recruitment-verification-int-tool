@@ -24,6 +24,10 @@ code. In short: the model proposes, and RVI decides what of it may stand.
   was actually provided; every adjustment is stored and explained.
 - A LEGIT verdict that is downgraded for citing no real evidence takes its
   risk number with it: a "0% risk" that rests on nothing is not shown.
+- Each verdict records what produced it: schema version, prompt hash,
+  policy version, the model's own proposal before policy, and the map of
+  evidence blocks it was given. Migration `0010_verdict_policy` adds the
+  columns; verdicts written before it are left unstamped.
 - Hard rules: an employer describing its own payroll ("we will deposit the
   funds") no longer trips the money-movement signal, and "forward this
   payment" is now caught.

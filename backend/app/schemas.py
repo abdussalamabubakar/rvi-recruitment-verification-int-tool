@@ -1,5 +1,6 @@
 from datetime import datetime
 from typing import Literal
+
 from pydantic import BaseModel, Field, field_validator
 
 
@@ -167,6 +168,16 @@ class AIVerdictOut(BaseModel):
     primary_threat: str | None = None
     next_steps: list[str] | None = None
     report: str | None = None
+    # v2: how this verdict was produced and what the policy layer changed.
+    # Absent (null) on verdicts written before the trust boundary.
+    schema_version: str | None = None
+    prompt_hash: str | None = None
+    policy_version: str | None = None
+    policy: dict | None = None
+    model_verdict: str | None = None
+    model_risk_score: int | None = None
+    citations: dict | None = None
+    structured_output: bool | None = None
 
 
 class LinkCheckOut(BaseModel):

@@ -1,14 +1,14 @@
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from uuid import uuid4
 
-from sqlalchemy import Boolean, DateTime, ForeignKey, JSON, LargeBinary, String, Text
+from sqlalchemy import JSON, Boolean, DateTime, ForeignKey, LargeBinary, String, Text
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from .db import Base
 
 
 def utcnow():
-    return datetime.now(timezone.utc)
+    return datetime.now(UTC)
 
 
 def new_uuid():
@@ -159,8 +159,20 @@ class AIVerdict(Base):
     x_source_check_unavailable: Mapped[bool] = mapped_column(default=False)
     report: Mapped[str | None] = mapped_column(Text, nullable=True, default=None)
     risk_score: Mapped[int | None] = mapped_column(nullable=True, default=None)
-    primary_threat: Mapped[str | None] = mapped_column(String(80), nullable=True, default=None)
+    primary_threat: Mapped[str | None] = mapped_column(String(200), nullable=True, default=None)
     next_steps: Mapped[list | None] = mapped_column(JSON, nullable=True, default=None)
+    # What produced this verdict and what the policy layer changed. `verdict`
+    # and `risk_score` above are the FINAL values; the model's own proposal is
+    # kept beside them so the two can be compared. Null on verdicts written
+    # before the v2 trust boundary.
+    schema_version: Mapped[str | None] = mapped_column(String(40), nullable=True, default=None)
+    prompt_hash: Mapped[str | None] = mapped_column(String(64), nullable=True, default=None)
+    policy_version: Mapped[str | None] = mapped_column(String(40), nullable=True, default=None)
+    policy: Mapped[dict | None] = mapped_column(JSON, nullable=True, default=None)
+    model_verdict: Mapped[str | None] = mapped_column(String(24), nullable=True, default=None)
+    model_risk_score: Mapped[int | None] = mapped_column(nullable=True, default=None)
+    citations: Mapped[dict | None] = mapped_column(JSON, nullable=True, default=None)
+    structured_output: Mapped[bool | None] = mapped_column(Boolean, nullable=True, default=None)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
     investigation: Mapped[Investigation] = relationship(back_populates="ai_verdicts")
 
