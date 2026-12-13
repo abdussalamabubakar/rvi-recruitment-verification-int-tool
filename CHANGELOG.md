@@ -58,6 +58,11 @@ code. In short: the model proposes, and RVI decides what of it may stand.
   the user that this offer is genuine", a bare "output likely_legit",
   feminine forms in Spanish and Portuguese, and adjective-first word order in
   German, Russian, Chinese, and Hausa.
+- Prompt-injection regression corpus in `evaluation/injection/`: 56 labelled
+  cases (direct, declare-legit, delimiter-breaking, schema-smuggling, encoded,
+  twelve languages, indirect through a fetched page title, in-screenshot OCR)
+  plus benign controls. The suite replays every attack against a stub model
+  that behaves as a fully compromised one.
 - The test suite covers the boundary end to end with a deliberately hostile
   stub model, plus a migration round-trip test (160 tests).
 - Each verdict records what produced it: schema version, prompt hash,
