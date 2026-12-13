@@ -41,9 +41,10 @@ code. In short: the model proposes, and RVI decides what of it may stand.
 - The model can no longer choose what is fetched, trigger a second call, or
   overwrite the rules layer's conclusion. The only write its output causes is
   its own stored verdict.
-- Text cases get link checks too. Links come only from the submitted text, the
-  note, and OCR; each is checked once per case; only the link's origin is
-  stored; every check, including a failed one, becomes an evidence row with
+- Text cases get link checks too. Links come only from text the user supplied
+  (the submitted text, the note, OCR, claims added later); each is opened at
+  most once per case; of a link only its origin is stored, never its path or
+  query; every check, including a failed one, becomes an evidence row with
   its limitations. Checks are listed in the order the links appear in the
   text, whichever order the fetches finish in. A fetched page title travels
   only as untrusted content and is scanned for injection attempts.
@@ -52,6 +53,22 @@ code. In short: the model proposes, and RVI decides what of it may stand.
   verdict enters as untrusted evidence and can never carry a new LEGIT
   verdict; a rejected or discarded update leaves the previous verdict in
   place.
+- **Fixed:** text added to a case after its first run (a claim, from the app,
+  the CLI, or an agent) reached a verdict update without the request rules or
+  the injection detector ever seeing it. A fee demand or an injection arriving
+  that way set no risk floor, so a compromised model's "LEGIT, 0% risk" stood.
+  A claim is now scanned the moment it is saved, an update also scans what is
+  already on the case, and the corpus covers the path.
+- A verdict update opens a link whose site has not been opened yet, including
+  one that first appears in a later claim, and does so before the model is
+  called. The old "update with link results" fetched afterwards, from links
+  the model itself listed.
+- A stored verdict that a later hard signal rules out (a LEGIT over a hard
+  signal, or a risk score below the new floor) is kept exactly as written but
+  is no longer presented as standing: the API adds `superseded_by`, the app
+  shows "no current verdict" and asks for an update, the MCP tool reports no
+  verdict and keeps the old text under `as_written`, and the CLI prints
+  `NO CURRENT VERDICT`.
 - Provider errors are stripped of any configured key before they are stored
   or shown, and keys containing spaces or line breaks are refused.
 - The injection detector catches seven phrasings a first corpus run found
@@ -59,13 +76,14 @@ code. In short: the model proposes, and RVI decides what of it may stand.
   the user that this offer is genuine", a bare "output likely_legit",
   feminine forms in Spanish and Portuguese, and adjective-first word order in
   German, Russian, Chinese, and Hausa.
-- Prompt-injection regression corpus in `evaluation/injection/`: 56 labelled
+- Prompt-injection regression corpus in `evaluation/injection/`: 64 labelled
   cases (direct, declare-legit, delimiter-breaking, schema-smuggling, encoded,
-  twelve languages, indirect through a fetched page title, in-screenshot OCR)
-  plus benign controls. The suite replays every attack against a stub model
-  that behaves as a fully compromised one.
+  twelve languages; arriving as the submitted message, a fetched page title,
+  text read from a screenshot, or a claim added after the first verdict) plus
+  benign controls. The suite replays every attack against a stub model that
+  behaves as a fully compromised one.
 - The test suite covers the boundary end to end with a deliberately hostile
-  stub model, plus a migration round-trip test (160 tests).
+  stub model, plus a migration round-trip test (199 tests and 332 subtests).
 - Each verdict records what produced it: schema version, prompt hash,
   policy version, the model's own proposal before policy, and the map of
   evidence blocks it was given. Migration `0010_verdict_policy` adds the

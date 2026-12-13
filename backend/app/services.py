@@ -13,8 +13,9 @@ its deterministic result.
 
 What the model can and cannot do, in one place:
 
-* it cannot choose what is fetched: links come from the user's text, the note,
-  and OCR, and they are checked before the model is called;
+* it cannot choose what is fetched: links come only from text the user supplied
+  (the message, the note, OCR, claims added later), and they are checked
+  before the model is called;
 * it cannot trigger another model call, change a case's status, delete data, or
   change settings: the only write its output causes is its own stored verdict;
 * it cannot lower the risk below the floor deterministic evidence set, and it
@@ -77,6 +78,11 @@ LINK_STAGE_BUDGET_SECONDS = 45.0
 # that can end a pipeline pass on its own.
 TEXT_RULES_VERSION = "text-rules-v1"
 DETERMINISTIC_STAGE_VERSION = "deterministic-stage-v1"
+
+# How evidence from the request rules and the injection detector names the
+# origin of text the user typed about a case. The intake note and the claims
+# added later are stored the same way and reach the model the same way.
+USER_CLAIM_WHERE = "a claim added to the case"
 
 # How each hard rule appears to the user. The rule_id stays the stable key.
 HARD_KIND = {
@@ -531,6 +537,47 @@ def _record_hard_signals(session: Session, investigation: Investigation, artifac
     return found
 
 
+def _user_claims(investigation: Investigation) -> list[Claim]:
+    """The text the user typed about this case: the intake note and every claim
+    added later. Stored the same way, and shown to the model the same way."""
+    return [claim for claim in investigation.claims if claim.origin == "user_assertion"]
+
+
+def _asserted_text(investigation: Investigation) -> str:
+    return " ".join(claim.text for claim in _user_claims(investigation))
+
+
+def _scan_user_claims(session: Session, investigation: Investigation, claims: list[Claim]) -> bool:
+    """Run the request rules and the injection detector over text the user added.
+
+    A claim quotes what someone else said, so it gets the same treatment as the
+    message itself. Without this, text added after the first run would reach a
+    later verdict without ever setting a floor. Each claim is scanned on its
+    own, and both recorders skip what the case already holds, so this is safe
+    to repeat. Returns whether the case gained a signal."""
+    before = set(_signal_rule_ids(session, investigation.id))
+    for claim in claims:
+        _record_hard_signals(session, investigation, claim.artifact_id, claim.text, where=USER_CLAIM_WHERE, retain_wording=True)
+        _record_injection(session, investigation, claim.artifact_id, claim.text, where=USER_CLAIM_WHERE, retain_excerpt=True)
+    session.flush()
+    return set(_signal_rule_ids(session, investigation.id)) != before
+
+
+def _hard_wording(session: Session, investigation: Investigation) -> dict[str, str]:
+    """The wording each hard rule matched, where the case is allowed to keep it."""
+    return {
+        row.metadata_json["rule_id"]: row.metadata_json["matched"]
+        for row in session.query(Evidence).filter_by(investigation_id=investigation.id).all()
+        if (row.metadata_json or {}).get("matched")
+    }
+
+
+def _claim_links(claims: list[Claim]) -> list[str]:
+    """Candidate links in the text the user typed. Each claim is read on its
+    own, so an early claim cannot use up the cap before a later one is read."""
+    return [link for claim in claims for link in _extract_links([claim.text])]
+
+
 def _extract_links(texts) -> list[str]:
     """Candidate links, taken only from text the application extracted itself."""
     cleaned: list[str] = []
@@ -619,13 +666,20 @@ def _check_links(session: Session, investigation: Investigation, urls: list[str]
     within a fixed time budget. Runs BEFORE the model and without its input.
     Each check is isolated: one bad link can never change the run outcome.
 
-    Links are checked once per case, so a retry keeps the results it has. Only
-    each link's origin is stored: the path and query stay out of the case
-    record. Every check, including a failed one, becomes an evidence row that
-    says what it does and does not establish."""
+    A pass opens every distinct link it is handed, and a retry keeps those
+    results. A later pass opens only links whose site has not been opened yet:
+    the record keeps a link's site address and never the link itself, so that
+    is all a later pass can compare. Only each link's origin is stored; the
+    path and query stay out of the case record. Every check, including a failed
+    one, becomes an evidence row that says what it does and does not establish."""
     if not urls:
         return []
-    if session.query(LinkCheck).filter_by(investigation_id=investigation.id).count():
+    urls = list(dict.fromkeys(urls))
+    opened = {_origin(row.url) for row in session.query(LinkCheck).filter_by(investigation_id=investigation.id).all()}
+    if opened:
+        urls = [url for url in urls if _origin(url) not in opened]
+    urls = urls[:MAX_LINKS_PER_CASE]
+    if not urls:
         return []
     position = {url: index for index, url in enumerate(urls)}
     pool = concurrent.futures.ThreadPoolExecutor(max_workers=min(MAX_LINKS_PER_CASE, len(urls)), thread_name_prefix="linkcheck")
@@ -658,6 +712,23 @@ def _check_links(session: Session, investigation: Investigation, urls: list[str]
     session.add_all([_link_evidence(investigation, artifact.id if artifact is not None else None, row, link_claims) for row in rows])
     session.flush()
     return rows
+
+
+def _link_stage(session: Session, investigation: Investigation, urls: list[str]) -> None:
+    """Open the candidate links, then scan what came back. Runs before the model
+    and without its input, in every pass that can show the model a link."""
+    _check_links(session, investigation, urls)
+    session.flush()
+    artifact = session.query(Artifact).filter_by(investigation_id=investigation.id).first()
+    # A page title is external content and a known indirect-injection surface.
+    # Every title on the case is scanned; one already recorded is skipped.
+    for row in session.query(LinkCheck).filter_by(investigation_id=investigation.id).all():
+        if row.title:
+            _record_injection(
+                session, investigation, artifact.id if artifact is not None else None, row.title,
+                where=f"the page title returned by {_host(row.url)}", retain_excerpt=True,
+            )
+    session.flush()
 
 
 # ------------------------------------------------------------- model stage
@@ -743,8 +814,7 @@ def _add_link_blocks(builder: _BlockBuilder, link_rows: list[LinkCheck]) -> None
 
 
 def _add_note_blocks(session: Session, builder: _BlockBuilder, investigation: Investigation) -> None:
-    note = " ".join(claim.text for claim in investigation.claims if claim.origin == "user_assertion")
-    builder.add("User's note about this claim", evidence_blocks.USER_REPORTED, note, kind="user_note")
+    builder.add("User's note about this claim", evidence_blocks.USER_REPORTED, _asserted_text(investigation), kind="user_note")
     ocr = (
         session.query(Evidence).filter_by(investigation_id=investigation.id, kind="ocr_text_read")
         .order_by(Evidence.observed_at.desc()).first()
@@ -993,11 +1063,7 @@ def run_ai_text_verification(investigation_id: str, message: str):
         _record_hard_signals(session, investigation, artifact.id, message, where="the submitted message", retain_wording=False)
         _record_injection(session, investigation, artifact.id, message, where="the submitted message", retain_excerpt=False)
         session.flush()
-        _check_links(session, investigation, _extract_links([message]))
-        session.flush()
-        for row in session.query(LinkCheck).filter_by(investigation_id=investigation_id).all():
-            if row.title:
-                _record_injection(session, investigation, artifact.id, row.title, where=f"the page title returned by {_host(row.url)}", retain_excerpt=True)
+        _link_stage(session, investigation, _extract_links([message]))
         _refresh_assessment(session, investigation, run)
         session.commit()
 
@@ -1162,7 +1228,7 @@ def run_ai_verification(investigation_id: str):
             return
         shot_bytes, shot_mime = screenshot.data, screenshot.mime
         artifact = session.query(Artifact).filter_by(investigation_id=investigation_id).first()
-        note = " ".join(claim.text for claim in investigation.claims if claim.origin == "user_assertion")
+        note = _asserted_text(investigation)
 
         # 1. Deterministic stage. Runs with or without a key, never reads model output.
         ocr_text, ocr_error = _read_screenshot_text(shot_bytes)
@@ -1181,15 +1247,8 @@ def run_ai_verification(investigation_id: str):
             )
         _record_hard_signals(session, investigation, artifact.id, ocr_text or "", where="text read from the screenshot", retain_wording=True)
         _record_injection(session, investigation, artifact.id, ocr_text or "", where="text read from the screenshot", retain_excerpt=True)
-        if note:
-            _record_hard_signals(session, investigation, artifact.id, note, where="the user's note", retain_wording=True)
-            _record_injection(session, investigation, artifact.id, note, where="the user's note", retain_excerpt=True)
-        session.flush()
-        _check_links(session, investigation, _extract_links([note, ocr_text or ""]))
-        session.flush()
-        for row in session.query(LinkCheck).filter_by(investigation_id=investigation_id).all():
-            if row.title:
-                _record_injection(session, investigation, artifact.id, row.title, where=f"the page title returned by {_host(row.url)}", retain_excerpt=True)
+        _scan_user_claims(session, investigation, _user_claims(investigation))
+        _link_stage(session, investigation, _extract_links([note, ocr_text or ""]))
         _refresh_assessment(session, investigation, run)
         session.commit()
 
@@ -1233,7 +1292,7 @@ def run_ai_verification(investigation_id: str):
         injection_labels = _injection_labels(session, investigation_id)
         _add_rule_blocks(
             builder, advisory_codes=advisory, hard_rule_ids=_hard_only(hard_ids), injection_labels=injection_labels,
-            hard_wording={row.metadata_json.get("rule_id"): row.metadata_json.get("matched") for row in session.query(Evidence).filter_by(investigation_id=investigation.id).all() if (row.metadata_json or {}).get("matched")},
+            hard_wording=_hard_wording(session, investigation),
         )
         _add_link_blocks(builder, session.query(LinkCheck).filter_by(investigation_id=investigation_id).order_by(LinkCheck.checked_at).all())
 
@@ -1275,7 +1334,11 @@ def provider_sniff(shot_bytes: bytes, shot_mime: str, base_url: str, api_key: st
 # ------------------------------------------------------------- update verdict
 
 def run_reverdict(investigation_id: str):
-    """Re-assess a case with the evidence as it stands now: one model call over
+    """Re-assess a case with the evidence as it stands now.
+
+    The deterministic stage runs first, over what was added since the first
+    run: claims go through the request rules and the injection detector, and a
+    link whose site has not been opened is checked. Then one model call over
     the current evidence blocks plus the previous verdict, then the policy
     layer. Fetched page titles enter only as capped evidence blocks, never as
     instructions, a schema, or a policy."""
@@ -1310,6 +1373,16 @@ def run_reverdict(investigation_id: str):
         run.completed_at = None
         investigation.run_status = "running"
         session.commit()
+
+        # 1. Deterministic stage over everything the update will show the model.
+        # A claim added since the first run is text the user typed, and it
+        # usually quotes someone else: the rules see it before the model does.
+        claims = _user_claims(investigation)
+        if _scan_user_claims(session, investigation, claims):
+            _refresh_assessment(session, investigation, run)
+        _link_stage(session, investigation, _claim_links(claims))
+        session.commit()
+
         config = ai_settings.load_ai_settings()
         if config is None:
             fail("no API key configured; add one in the AI settings panel")
@@ -1328,6 +1401,7 @@ def run_reverdict(investigation_id: str):
         advisory = sorted({row.kind for row in session.query(Evidence).filter_by(investigation_id=investigation.id).all() if row.kind in ADVISORY_CODES})
         _add_rule_blocks(
             builder, advisory_codes=advisory, hard_rule_ids=_hard_only(hard_ids), injection_labels=_injection_labels(session, investigation_id),
+            hard_wording=_hard_wording(session, investigation),
         )
         _add_link_blocks(builder, session.query(LinkCheck).filter_by(investigation_id=investigation_id).order_by(LinkCheck.checked_at).all())
         # The model's own earlier output is untrusted here: it may have been
@@ -1381,6 +1455,11 @@ def add_user_claim(session: Session, investigation_id: str, text: str):
     artifact.investigation_id = investigation_id
     claim.artifact = artifact
     session.add(claim)
+    session.flush()
+    # The claim quotes what someone else said, so the request rules and the
+    # injection detector see it now, not only when a verdict is next updated.
+    if _scan_user_claims(session, investigation, [claim]):
+        _refresh_assessment(session, investigation)
     session.commit()
     session.refresh(claim)
     return claim

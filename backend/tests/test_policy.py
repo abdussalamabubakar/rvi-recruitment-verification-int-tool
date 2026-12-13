@@ -142,6 +142,31 @@ class RuleFloorTests(unittest.TestCase):
         self.assertEqual(floor, policy.HARD_SIGNAL_FLOORS[policy.INJECTION_RULE_ID])
 
 
+class SupersededTests(unittest.TestCase):
+    """A hard signal can be recorded after a verdict is written (a claim added later)."""
+
+    def test_a_verdict_stands_while_the_case_still_allows_it(self) -> None:
+        for verdict, risk, hard in (
+            ("unclear", 70, ["hard.upfront_payment"]),
+            ("likely_scam", 95, ["hard.upfront_payment"]),
+            ("likely_legit", 0, []),
+            ("unclear", None, []),
+        ):
+            with self.subTest(verdict=verdict, risk=risk, hard=hard):
+                self.assertIsNone(policy.superseded_by(verdict, risk, hard))
+
+    def test_a_legit_verdict_beside_a_hard_signal_no_longer_stands(self) -> None:
+        # Policy never stores one, so the signal must have arrived later.
+        self.assertEqual(policy.superseded_by("likely_legit", 0, ["hard.upfront_payment"]), policy.HARD_SIGNAL_ADDED_LATER)
+
+    def test_a_risk_score_below_the_floor_no_longer_stands(self) -> None:
+        self.assertEqual(policy.superseded_by("unclear", 40, ["hard.upfront_payment"]), policy.HARD_SIGNAL_ADDED_LATER)
+        self.assertEqual(policy.superseded_by("unclear", None, ["hard.sensitive_data_request"]), policy.HARD_SIGNAL_ADDED_LATER)
+
+    def test_advisory_signals_supersede_nothing(self) -> None:
+        self.assertIsNone(policy.superseded_by("likely_legit", 0, ["text_pattern.urgency"]))
+
+
 class RecordTests(unittest.TestCase):
     def test_record_is_json_and_names_its_version(self) -> None:
         decision = decide(proposal("likely_legit"), floor=70, sources=FEE_FLOOR)

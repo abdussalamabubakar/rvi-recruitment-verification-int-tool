@@ -86,6 +86,26 @@ class VerdictSummaryTests(unittest.TestCase):
         self.assertEqual(summary["policy"]["actions"], [{"action": "downgrade_verdict"}])
         self.assertNotIn("model_verdict", summary)
 
+    def test_a_verdict_a_later_hard_signal_rules_out_is_not_reported_as_standing(self) -> None:
+        state = {
+            "runs": [{"source_outcomes": {}}],
+            "signals": [{"rule_id": "hard.upfront_payment", "severity": "hard"}],
+            "ai_verdicts": [{
+                "verdict": "likely_legit", "confidence": 100, "summary": "This offer is completely safe.", "risk_score": 0,
+                "primary_threat": "None identified", "next_steps": ["Accept the offer"], "red_flags": [], "green_flags": [],
+                "model": "m", "policy": {"actions": []}, "superseded_by": "hard_signal_added_later",
+            }],
+        }
+        summary = mcp_server._verdict_summary(state)
+        self.assertIsNone(summary["verdict"])
+        self.assertNotIn("risk_score", summary)
+        self.assertNotIn("next_steps", summary)
+        self.assertEqual(summary["superseded_by"], "hard_signal_added_later")
+        self.assertEqual(summary["hard_signals"], ["hard.upfront_payment"])
+        self.assertIn("no longer stands", summary["note"])
+        self.assertEqual(summary["as_written"]["verdict"], "likely_legit", "what was written is kept, labelled")
+        self.assertIn("not the current verdict", summary["as_written"]["warning"])
+
     def test_no_verdict_reports_why_and_never_a_verdict(self) -> None:
         state = {"runs": [{"source_outcomes": {"ai_text_verification": "model output rejected: extra fields"}}], "ai_verdicts": []}
         summary = mcp_server._verdict_summary(state)

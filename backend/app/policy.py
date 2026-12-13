@@ -190,6 +190,34 @@ def rule_floor(rule_ids) -> tuple[int, list[dict]]:
     return top, [{"rule_id": rule_id, "floor": floor} for rule_id, floor in sorted(sources.items()) if floor == top]
 
 
+# Why a stored verdict no longer stands as written. Policy never lets a LEGIT
+# verdict stand over a hard signal, nor a risk score below the floor, so a
+# stored verdict that breaks either rule can only mean a hard signal was
+# recorded after it was written (a claim added later). Nothing rewrites it:
+# it is kept exactly as written and labelled.
+HARD_SIGNAL_ADDED_LATER = "hard_signal_added_later"
+
+SUPERSEDED_NOTE = (
+    "This verdict no longer stands. A hard signal was recorded after it was written, and RVI does not "
+    "call a case LEGIT, or score it below that signal's floor, while a hard signal is present. "
+    "Update the verdict to re-assess the case."
+)
+
+
+def superseded_by(verdict: str | None, risk_score: int | None, hard_rule_ids) -> str | None:
+    """Why a stored verdict no longer stands, or None while it still does.
+
+    ``hard_rule_ids`` are every hard signal on the case now, not only the ones
+    the verdict was written with.
+    """
+    floor, _sources = rule_floor(hard_rule_ids)
+    if not floor:
+        return None
+    if verdict == "likely_legit" or risk_score is None or risk_score < floor:
+        return HARD_SIGNAL_ADDED_LATER
+    return None
+
+
 def decide(
     proposal: contract.VerdictV1 | None,
     *,

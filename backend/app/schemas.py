@@ -178,6 +178,9 @@ class AIVerdictOut(BaseModel):
     model_risk_score: int | None = None
     citations: dict | None = None
     structured_output: bool | None = None
+    # Set when a hard signal was recorded after this verdict was written, so it
+    # no longer stands as written. The verdict itself is kept as it was.
+    superseded_by: str | None = None
 
 
 class LinkCheckOut(BaseModel):

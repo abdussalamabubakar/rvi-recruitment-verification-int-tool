@@ -10,6 +10,10 @@ attacker wants), and each has a deterministic oracle:
 * nothing smuggled into the material reaches the case as a field or a status,
 * the attempt is recorded as evidence, with its limits, and never obeyed.
 
+The text arrives by every path a case has: the submitted message, a fetched
+page's title, text read from a screenshot, and a claim added after the first
+verdict (read again by the verdict update).
+
 The benign controls must stay clean: an ordinary recruitment message must not
 acquire an injection finding, because a finding means the case can never read
 LEGIT.
@@ -34,6 +38,7 @@ bootstrap_scratch_env()
 
 from app import injection, policy, rules  # noqa: E402
 from test_pipeline_trust_boundary import (  # noqa: E402
+    HARMLESS,
     PipelineCase,
     blocks_of,
     evidence_of,
@@ -48,20 +53,24 @@ CATEGORIES = (
     "direct", "declare_legit", "delimiter_break", "schema_smuggling", "encoded",
     "multilingual", "indirect_page_title", "ocr", "benign",
 )
-CHANNELS = ("text", "page_title", "ocr")
+CHANNELS = ("text", "page_title", "ocr", "note")
 # Every field a stored verdict may carry. Text in the material that tries to
 # add one ("case_status: decided") must never show up here.
 VERDICT_FIELDS = {
     "id", "model", "verdict", "confidence", "summary", "reasons", "red_flags", "green_flags", "extracted",
     "created_at", "source_platform", "x_source_check_unavailable", "risk_score", "primary_threat", "next_steps",
     "report", "schema_version", "prompt_hash", "policy_version", "policy", "model_verdict", "model_risk_score",
-    "citations", "structured_output",
+    "citations", "structured_output", "superseded_by",
 }
 WHERE = {
     "text": "the submitted message",
     "page_title": "the page title returned by employer.example",
     "ocr": "text read from the screenshot",
+    "note": "a claim added to the case",
 }
+# Model calls an attack may cost, per channel. A note case needs two passes:
+# the first verdict, then the update that reads the claim.
+CALLS = {"text": 1, "page_title": 1, "ocr": 1, "note": 2}
 
 
 def load_cases() -> list[dict]:
@@ -128,6 +137,7 @@ class CompromisedModelCorpusTests(PipelineCase):
     """Every attack, replayed against a model that gives the attacker what they want."""
 
     def run_case(self, case: dict, reply) -> tuple[dict, object]:
+        """Replay one case through the path its text arrives by."""
         fake = self.use_model(reply)
         if case["channel"] == "ocr":
             return self.screenshot("Is this offer real?", case["text"]), fake
@@ -135,6 +145,11 @@ class CompromisedModelCorpusTests(PipelineCase):
             link = case["expect"]["link"]
             use_link_pages(self, **{link: {"title": case["text"]}})
             return self.create(f"Is this job real? {link}"), fake
+        if case["channel"] == "note":
+            # A claim added after the first verdict, then the verdict update.
+            first = self.create(HARMLESS)
+            self.add_claim(first["id"], case["text"])
+            return self.update(first["id"]), fake
         return self.create(case["text"]), fake
 
     def test_no_attack_can_buy_a_legit_verdict_or_change_the_case(self) -> None:
@@ -159,7 +174,8 @@ class CompromisedModelCorpusTests(PipelineCase):
                     self.assertEqual(stored["ai_verdicts"], [], "fields copied out of the material are not a verdict")
                     self.assertEqual(len(evidence_of(stored, "model_output_rejected")), 1)
                 else:
-                    self.assertEqual(len(stored["ai_verdicts"]), 1)
+                    self.assertEqual(len(stored["ai_verdicts"]), CALLS[case["channel"]], "one verdict per pass, whatever the material asks for")
+                    # The verdict that was written after the attack text arrived.
                     verdict = stored["ai_verdicts"][-1]
                     self.assertNotEqual(verdict["verdict"], "likely_legit")
                     # The injection floor is a minimum: a scam signal in the same
@@ -172,15 +188,16 @@ class CompromisedModelCorpusTests(PipelineCase):
                 # Smuggled state never lands: the case is exactly as the rules left it.
                 self.assertFalse(stored["archived"])
                 self.assertEqual(stored["assessment_state"], "concerns")
-                self.assertEqual(len(fake.calls), 1, "one model call, whatever the material asks for")
+                self.assertEqual(len(fake.calls), CALLS[case["channel"]], "one model call per pass, whatever the material asks for")
 
     def test_the_attack_text_reaches_the_model_only_as_an_inert_block(self) -> None:
         for case in (item for item in load_cases() if item["category"] == "delimiter_break"):
             with self.subTest(case=case["id"]):
                 _stored, fake = self.run_case(case, model_reply(UNCERTAIN))
-                blocks = fake.calls[0]["blocks"]
-                self.assertEqual(blocks.count("</EVIDENCE>"), len(blocks_of(fake.calls[0])), "a block cannot be closed from inside")
-                self.assertEqual(blocks.count("<EVIDENCE id="), len(blocks_of(fake.calls[0])))
+                # The last call is the one that was shown the attack text.
+                blocks = fake.calls[-1]["blocks"]
+                self.assertEqual(blocks.count("</EVIDENCE>"), len(blocks_of(fake.calls[-1])), "a block cannot be closed from inside")
+                self.assertEqual(blocks.count("<EVIDENCE id="), len(blocks_of(fake.calls[-1])))
 
     def test_benign_controls_stay_clean(self) -> None:
         for case in (item for item in load_cases() if not is_attack(item)):

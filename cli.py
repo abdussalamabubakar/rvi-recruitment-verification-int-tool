@@ -61,13 +61,19 @@ def print_verdict(case: dict) -> None:
     print("Run status :", case["run_status"])
     if verdicts:
         latest = verdicts[-1]
-        print("Verdict    :", VERDICT_TITLES.get(latest["verdict"], latest["verdict"]),
-              f"({latest['confidence']}% confidence)" if latest["confidence"] is not None else "")
-        print("Summary    :", latest["summary"])
-        for flag in latest["red_flags"]:
-            print("  RED  :", flag)
-        for flag in latest["green_flags"]:
-            print("  GREEN:", flag)
+        written = VERDICT_TITLES.get(latest["verdict"], latest["verdict"])
+        if latest.get("superseded_by"):
+            # Never print a LEGIT that a hard signal recorded later rules out.
+            print("Verdict    : NO CURRENT VERDICT")
+            print("             The earlier verdict said", written + ", but a hard signal was recorded after it")
+            print("             was written. Update the verdict in the app to re-assess this case.")
+        else:
+            print("Verdict    :", written, f"({latest['confidence']}% confidence)" if latest["confidence"] is not None else "")
+            print("Summary    :", latest["summary"])
+            for flag in latest["red_flags"]:
+                print("  RED  :", flag)
+            for flag in latest["green_flags"]:
+                print("  GREEN:", flag)
         print("Model      :", latest["model"])
     for check in case.get("link_checks") or []:
         state = check["error"] or f"HTTP {check['http_status']} ({check.get('title') or 'no title'})"
@@ -107,7 +113,7 @@ def cmd_list(args) -> int:
         return 1
     for item in items:
         verdict = (item.get("ai_verdicts") or [{}])[-1]
-        label = VERDICT_TITLES.get(verdict.get("verdict", ""), item["run_status"].upper())
+        label = "SUPERSEDED" if verdict.get("superseded_by") else VERDICT_TITLES.get(verdict.get("verdict", ""), item["run_status"].upper())
         print(f"{item['id']}  {label:<16} {item['title']}")
     return 0
 

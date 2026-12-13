@@ -181,13 +181,20 @@ def verify_recruitment_claim(
     return result
 
 
+SUPERSEDED_NOTE = (
+    "This verdict no longer stands. A hard signal was recorded after it was written, and RVI does not call "
+    "a case LEGIT, or score it below that signal's floor, while a hard signal is present. Do not report the "
+    "verdict as written. The case has to be re-assessed with Update verdict in the RVI app; no tool here does that."
+)
+
+
 def _verdict_summary(state: dict) -> dict:
     verdicts = state.get("ai_verdicts") or []
     if not verdicts:
         outcomes = (state.get("runs") or [{}])[-1].get("source_outcomes", {})
         return {"verdict": None, "note": "; ".join(f"{k}: {v}" for k, v in outcomes.items()) or "no verdict recorded"}
     latest = verdicts[-1]
-    return {
+    summary = {
         "verdict": latest["verdict"],
         "confidence": latest["confidence"],
         "summary": latest["summary"],
@@ -201,6 +208,18 @@ def _verdict_summary(state: dict) -> dict:
         "policy": latest.get("policy"),
         "model": latest["model"],
     }
+    if latest.get("superseded_by"):
+        # Never hand an agent a LEGIT, or a "no risk" score, that RVI's own
+        # policy no longer allows. What was written is kept, clearly labelled.
+        return {
+            "verdict": None,
+            "superseded_by": latest["superseded_by"],
+            "note": SUPERSEDED_NOTE,
+            "hard_signals": [s["rule_id"] for s in state.get("signals") or [] if s.get("severity") == "hard"],
+            "as_written": {**summary, "warning": "Superseded. This is not the current verdict."},
+            "model": latest["model"],
+        }
+    return summary
 
 
 @mcp.tool()

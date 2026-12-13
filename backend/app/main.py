@@ -7,6 +7,7 @@ from fastapi.responses import JSONResponse
 from sqlalchemy import text
 from sqlalchemy.orm import Session
 
+from . import policy
 from .ai import provider
 from .ai import settings as ai_settings
 from .celery_app import collect_task, reverdict_task, text_pipeline_task, verify_task
@@ -72,6 +73,9 @@ def mark_stale_run_failed(session: Session, item: Investigation) -> None:
 
 
 def serialize(investigation: Investigation):
+    # Every hard signal on the case now. A verdict written before one of them
+    # was recorded is labelled as no longer standing, never rewritten.
+    hard_now = [s.rule_id for s in investigation.signals if s.severity == "hard"]
     return {
         "id": investigation.id,
         "title": investigation.title,
@@ -119,6 +123,7 @@ def serialize(investigation: Investigation):
             "policy_version": v.policy_version, "policy": v.policy,
             "model_verdict": v.model_verdict, "model_risk_score": v.model_risk_score,
             "citations": v.citations, "structured_output": v.structured_output,
+            "superseded_by": policy.superseded_by(v.verdict, v.risk_score, hard_now),
         } for v in sorted(investigation.ai_verdicts, key=lambda v: v.created_at)],
         "link_checks": [{
             "id": c.id, "url": c.url, "final_url": c.final_url, "http_status": c.http_status,
