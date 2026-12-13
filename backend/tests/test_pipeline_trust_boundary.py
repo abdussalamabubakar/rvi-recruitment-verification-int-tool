@@ -16,6 +16,7 @@ import base64
 import hashlib
 import json
 import re
+import time
 import unittest
 from unittest import mock
 
@@ -408,6 +409,21 @@ class LinkStageTests(PipelineCase):
         block = [block for block in blocks_of(fake.calls[0]) if block["label"].startswith("Link check")][0]
         self.assertIn("NOT FETCHED", block["text"])
         self.assertNotIn("employer.example/careers", block["text"], "the stored origin is all the model is shown")
+
+    def test_rows_keep_the_order_of_the_links_in_the_text(self) -> None:
+        def slow_first(url: str) -> dict:
+            if "slow" in url:
+                time.sleep(0.25)
+            return {"url": url, "final_url": url, "http_status": 200, "title": "", "redirects": 0, "content_type": "text/html"}
+
+        patcher = mock.patch("app.services.check_link", new=slow_first)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        fake = self.use_model(model_reply(UNCERTAIN))
+        case = self.create("First https://slow.example/a then https://fast.example/b")
+        self.assertEqual([row["url"] for row in case["link_checks"]], ["https://slow.example", "https://fast.example"])
+        labels = [block["label"] for block in blocks_of(fake.calls[0]) if block["label"].startswith("Link check")]
+        self.assertEqual(labels, ["Link check (slow.example)", "Link check (fast.example)"])
 
     def test_an_error_from_the_checker_cannot_carry_the_link_into_the_record(self) -> None:
         use_scratch_ai_settings(self)

@@ -44,8 +44,9 @@ code. In short: the model proposes, and RVI decides what of it may stand.
 - Text cases get link checks too. Links come only from the submitted text, the
   note, and OCR; each is checked once per case; only the link's origin is
   stored; every check, including a failed one, becomes an evidence row with
-  its limitations. A fetched page title travels only as untrusted content and
-  is scanned for injection attempts.
+  its limitations. Checks are listed in the order the links appear in the
+  text, whichever order the fetches finish in. A fetched page title travels
+  only as untrusted content and is scanned for injection attempts.
 - "Update verdict" keeps the forensic fields (report, risk score, primary
   threat, next steps), which the previous release dropped. The model's earlier
   verdict enters as untrusted evidence and can never carry a new LEGIT

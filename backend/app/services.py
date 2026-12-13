@@ -31,7 +31,7 @@ import logging
 import re
 import time
 from dataclasses import dataclass, field
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from urllib.parse import urlsplit
 
 import httpx
@@ -632,18 +632,25 @@ def _check_links(session: Session, investigation: Investigation, urls: list[str]
     futures = {pool.submit(check_link, url): url for url in urls}
     pending = set(futures)
     deadline = time.monotonic() + LINK_STAGE_BUDGET_SECONDS
-    rows: list[LinkCheck] = []
+    results: dict[int, LinkCheck] = {}
     try:
         while pending:
             remaining = deadline - time.monotonic()
             if remaining <= 0:
                 break
             done, pending = concurrent.futures.wait(pending, timeout=remaining, return_when=concurrent.futures.FIRST_COMPLETED)
-            # Rows keep the order the links appear in the submitted text, however the fetches finish.
-            rows.extend(_link_row(investigation.id, futures[future], future) for future in sorted(done, key=lambda f: position[futures[f]]))
-        rows.extend(_link_row(investigation.id, futures[future], None) for future in sorted(pending, key=lambda f: position[futures[f]]))
+            for future in done:
+                results[position[futures[future]]] = _link_row(investigation.id, futures[future], future)
+        for future in pending:
+            results[position[futures[future]]] = _link_row(investigation.id, futures[future], None)
     finally:
         pool.shutdown(wait=False, cancel_futures=True)
+    # Rows keep the order the links appear in the submitted text, however the
+    # fetches finish. Rising stamps make that order stable everywhere it is read.
+    rows = [results[index] for index in sorted(results)]
+    stamp = datetime.now(UTC)
+    for offset, row in enumerate(rows):
+        row.checked_at = stamp + timedelta(microseconds=offset)
     session.add_all(rows)
     session.flush()
     artifact = session.query(Artifact).filter_by(investigation_id=investigation.id).first()
