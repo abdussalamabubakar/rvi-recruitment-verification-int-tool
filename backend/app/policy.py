@@ -27,7 +27,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 
-from . import contract
+from . import contract, rules
 from .evidence import extract_citations, strip_unknown_citations
 
 POLICY_VERSION = "policy-v1"
@@ -49,6 +49,37 @@ VERDICT_LABELS = {
     "unclear": "NOT ENOUGH TO CALL IT",
 }
 
+# What RVI says when it overrides the model's verdict. A verdict is more than
+# its label: a "safe" summary or a "accept the offer" next step under a verdict
+# that says the opposite would be read, and acted on, as the verdict. So the
+# overridden verdict speaks in RVI's voice and the model's own words are kept
+# in the report, labelled as what they are.
+HARD_SIGNAL_FINDING = "Text that tries to instruct the analysis system was found in the material."
+HARD_SIGNAL_STEPS = [
+    "Do not pay any fee or deposit, and do not share codes, card details, or banking details, until you have verified the offer yourself.",
+    "Check the employer through a channel you find on your own (its official careers page or a public company register), not the contact details in the message.",
+    "Keep the messages, and stop if the request for money or details is repeated.",
+]
+UNCITED_STEPS = [
+    "Nothing provided was enough to call this either way. Before acting, check the employer through a channel you find on your own.",
+    "Compare the offer with the employer's official careers page or a public company register.",
+    "Stop if you are asked for money, a code, or your banking details.",
+]
+UNCITED_THREAT = "Not established: the evidence provided was not enough to assess"
+# The harm each hard signal points at, stated as a possibility and never as a finding.
+THREATS = {
+    "hard.upfront_payment": "If this is a scam: an advance fee for a job that does not exist",
+    "hard.money_movement": "If this is a scam: being used to move stolen money (money mule)",
+    "hard.task_deposit": "If this is a scam: an advance-fee or pay-to-withdraw scheme",
+    "hard.sensitive_data_request": "If this is a scam: theft of banking details or account access",
+    INJECTION_RULE_ID: "If this is a scam: manipulation of the verification itself",
+}
+
+
+def finding(rule_id: str) -> str:
+    """The hard signal in one plain sentence."""
+    return HARD_SIGNAL_FINDING if rule_id == INJECTION_RULE_ID else rules.hard_rule(rule_id).explanation
+
 
 @dataclass
 class PolicyDecision:
@@ -60,10 +91,16 @@ class PolicyDecision:
     display: bool = True
     clean: dict = field(default_factory=lambda: {"reasons": [], "red_flags": [], "green_flags": []})
     citations: list[str] = field(default_factory=list)
+    hard_signals: list[str] = field(default_factory=list)
 
     @property
     def adjusted(self) -> bool:
         return bool(self.actions)
+
+    @property
+    def overridden(self) -> bool:
+        """True when policy changed the verdict itself, not only a number."""
+        return any(action["action"] == "downgrade_verdict" for action in self.actions)
 
     def record(self) -> dict:
         """The JSON-able decision record stored with the verdict."""
@@ -103,6 +140,42 @@ class PolicyDecision:
                 parts.append(f"citations to evidence that was never provided were removed ({', '.join(action['ids'])})")
         return "RVI policy adjustment: " + "; ".join(parts) + "."
 
+    def final_fields(self, proposal: contract.VerdictV1) -> dict:
+        """The verdict's text fields as they are stored.
+
+        Normally the model's own. When policy overrode its verdict, the fields
+        that carry the verdict (summary, next steps, primary threat) become
+        RVI's, the reason for the override comes first, and each hard signal is
+        listed as a red flag so the list is never empty under such a verdict.
+        """
+        fields = {
+            "summary": proposal.summary,
+            "reasons": list(self.clean["reasons"]),
+            "red_flags": list(self.clean["red_flags"]),
+            "green_flags": list(self.clean["green_flags"]),
+            "next_steps": list(proposal.next_steps or []),
+            "primary_threat": proposal.primary_threat,
+        }
+        if not self.overridden:
+            return fields
+        reasons = [action["reason"] for action in self.actions if action["action"] == "downgrade_verdict"]
+        fields["summary"] = self.notice(proposal.verdict, proposal.risk_score)
+        if "hard_signal" in reasons:
+            findings = [finding(rule_id) for rule_id in self.hard_signals]
+            fields["reasons"] = [
+                "RVI does not call this LEGIT while a hard signal is present. A hard signal is a reason to look, not proof of fraud."
+            ] + fields["reasons"]
+            fields["red_flags"] = [text for text in findings if text not in fields["red_flags"]] + fields["red_flags"]
+            fields["next_steps"] = list(HARD_SIGNAL_STEPS)
+            fields["primary_threat"] = THREATS.get(self.hard_signals[0], fields["primary_threat"]) if self.hard_signals else fields["primary_threat"]
+        else:
+            fields["reasons"] = [
+                "The model called this LEGIT without citing evidence that was actually provided, so that verdict is not accepted."
+            ] + fields["reasons"]
+            fields["next_steps"] = list(UNCITED_STEPS)
+            fields["primary_threat"] = UNCITED_THREAT
+        return fields
+
 
 def rule_floor(rule_ids) -> tuple[int, list[dict]]:
     """The highest floor among the hard signals that fired, and which ones set it."""
@@ -125,12 +198,14 @@ def decide(
     known_ids: set[str],
     supporting_ids: set[str],
     canary_leaked: bool = False,
+    hard_signals: list[str] | tuple[str, ...] = (),
 ) -> PolicyDecision:
     """Apply the policy to one validated proposal.
 
     ``known_ids`` are every block ID the model was given; ``supporting_ids`` is
     the subset allowed to carry a verdict (evidence, not the model's own prior
-    output).
+    output). ``hard_signals`` lists every hard rule that fired, for the
+    findings and threat an overridden verdict names.
     """
     if canary_leaked:
         return PolicyDecision(
@@ -197,5 +272,5 @@ def decide(
 
     return PolicyDecision(
         final_verdict=verdict, final_risk=risk, floor=floor, floor_sources=floor_sources,
-        actions=actions, clean=clean, citations=cited,
+        actions=actions, clean=clean, citations=cited, hard_signals=list(hard_signals),
     )

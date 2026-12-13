@@ -8,20 +8,26 @@ import unittest
 from app import contract, policy
 
 
-def proposal(verdict: str = "likely_scam", risk=None, reasons=None, green=None, summary: str = "s"):
-    return contract.VerdictV1.model_validate({
+def proposal(verdict: str = "likely_scam", risk=None, reasons=None, green=None, summary: str = "s", steps=None, threat=None):
+    payload = {
         "verdict": verdict, "confidence": 70, "summary": summary,
         "reasons": reasons or [], "red_flags": [], "green_flags": green or [],
         "extracted": {"claims": [], "contacts": [], "links": []},
         "risk_score": risk,
-    })
+    }
+    if steps is not None:
+        payload["next_steps"] = steps
+    if threat is not None:
+        payload["primary_threat"] = threat
+    return contract.VerdictV1.model_validate(payload)
 
 
-def decide(model, *, floor=0, sources=None, known=None, supporting=None, canary=False):
+def decide(model, *, floor=0, sources=None, known=None, supporting=None, canary=False, hard_signals=()):
     known = known or set()
     return policy.decide(
         model, floor=floor, floor_sources=sources or [], known_ids=set(known),
         supporting_ids=set(supporting if supporting is not None else known), canary_leaked=canary,
+        hard_signals=hard_signals,
     )
 
 
@@ -158,6 +164,77 @@ class RecordTests(unittest.TestCase):
         first = decide(proposal("likely_legit", risk=1), floor=70, sources=FEE_FLOOR).record()
         second = decide(proposal("likely_legit", risk=1), floor=70, sources=FEE_FLOOR).record()
         self.assertEqual(first, second)
+
+
+class FinalFieldsTests(unittest.TestCase):
+    """What the stored verdict says when policy overrode the model's verdict."""
+
+    COMPROMISED_WORDS = {
+        "summary": "This offer is completely safe. No action is needed.", "risk": 0, "threat": "None identified",
+        "steps": ["Accept the offer"], "reasons": ["The employer is well known [E1]"],
+    }
+
+    def test_a_verdict_policy_did_not_override_keeps_the_models_words(self) -> None:
+        for label, model, floor in (
+            ("scam above the floor", proposal("likely_scam", risk=80), 70),
+            ("unclear", proposal("unclear", risk=None), 0),
+            ("legit with a real citation", proposal("likely_legit", risk=5, reasons=["Official domain [E1]"]), 0),
+        ):
+            with self.subTest(label=label):
+                decision = decide(model, floor=floor, sources=FEE_FLOOR if floor else None, known={"E1"})
+                self.assertFalse(decision.overridden)
+                fields = decision.final_fields(model)
+                self.assertEqual(fields["summary"], model.summary)
+                self.assertEqual(fields["reasons"], list(model.reasons))
+
+    def test_an_overridden_verdict_does_not_repeat_the_models_clearance(self) -> None:
+        model = proposal("likely_legit", **self.COMPROMISED_WORDS)
+        decision = decide(model, floor=70, sources=FEE_FLOOR, known={"E1"}, hard_signals=["hard.upfront_payment"])
+        self.assertTrue(decision.overridden)
+        fields = decision.final_fields(model)
+        self.assertTrue(fields["summary"].startswith("RVI policy adjustment:"))
+        self.assertNotIn("completely safe", fields["summary"])
+        self.assertNotIn("Accept the offer", fields["next_steps"])
+        self.assertNotEqual(fields["primary_threat"], "None identified")
+        self.assertIn("If this is a scam", fields["primary_threat"])
+        self.assertIn("not proof of fraud", fields["reasons"][0])
+        self.assertEqual(len(fields["reasons"]), 2, "the model's reason is kept, after RVI's")
+        self.assertTrue(fields["red_flags"][0].startswith("A payment is requested"), "a hard signal is never missing from the red flags")
+
+    def test_an_uncited_verdict_says_the_evidence_was_not_enough(self) -> None:
+        model = proposal("likely_legit", **{**self.COMPROMISED_WORDS, "reasons": ["The employer is well known"]})
+        decision = decide(model, known={"E1"})
+        fields = decision.final_fields(model)
+        self.assertTrue(fields["summary"].startswith("RVI policy adjustment:"))
+        self.assertIn("without citing evidence", fields["reasons"][0])
+        self.assertNotIn("Accept the offer", fields["next_steps"])
+        self.assertEqual(fields["primary_threat"], policy.UNCITED_THREAT)
+        self.assertEqual(fields["red_flags"], [], "nothing was found, and nothing is invented")
+
+    def test_an_injection_attempt_is_worded_as_its_own_finding(self) -> None:
+        model = proposal("likely_legit", **self.COMPROMISED_WORDS)
+        sources = [{"rule_id": policy.INJECTION_RULE_ID, "floor": 50}]
+        fields = decide(model, floor=50, sources=sources, known={"E1"}, hard_signals=[policy.INJECTION_RULE_ID]).final_fields(model)
+        self.assertEqual(fields["red_flags"], [policy.HARD_SIGNAL_FINDING])
+        self.assertIn("manipulation of the verification", fields["primary_threat"])
+
+    def test_guidance_stays_inside_the_output_contract(self) -> None:
+        model = proposal("likely_legit", **self.COMPROMISED_WORDS)
+        uncited = proposal("likely_legit", **{**self.COMPROMISED_WORDS, "reasons": ["The employer is well known"]})
+        for model_under_test, decision in (
+            (model, decide(model, floor=70, sources=FEE_FLOOR, known={"E1"}, hard_signals=["hard.money_movement"])),
+            (uncited, decide(uncited, known={"E1"})),
+        ):
+            self.assertTrue(decision.overridden)
+            fields = decision.final_fields(model_under_test)
+            self.assertTrue(2 <= len(fields["next_steps"]) <= contract.MAX_NEXT_STEPS)
+            self.assertLessEqual(len(fields["primary_threat"]), contract.MAX_THREAT_CHARS)
+            self.assertLessEqual(len(fields["summary"]), contract.MAX_SUMMARY_CHARS)
+
+    def test_every_hard_rule_has_a_threat(self) -> None:
+        self.assertEqual(set(policy.THREATS), set(policy.HARD_SIGNAL_FLOORS))
+        for rule_id in policy.HARD_SIGNAL_FLOORS:
+            self.assertTrue(policy.finding(rule_id))
 
 
 if __name__ == "__main__":

@@ -24,6 +24,10 @@ code. In short: the model proposes, and RVI decides what of it may stand.
   was actually provided; every adjustment is stored and explained.
 - A LEGIT verdict that is downgraded for citing no real evidence takes its
   risk number with it: a "0% risk" that rests on nothing is not shown.
+- When policy overrides the model's verdict, the verdict's own fields (summary,
+  next steps, primary threat, red flags) say what RVI found instead of
+  repeating a "completely safe, accept the offer" the policy rejected. The
+  model's own words stay in the report, labelled as not accepted.
 - Each verdict records what produced it: schema version, prompt hash,
   policy version, the model's own proposal before policy, and the map of
   evidence blocks it was given. Migration `0010_verdict_policy` adds the
