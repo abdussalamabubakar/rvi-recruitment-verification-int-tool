@@ -2,48 +2,37 @@
 
 from __future__ import annotations
 
-import atexit
-import os
 import json
-import tempfile
 import unittest
-from pathlib import Path
+from unittest import mock
 from uuid import uuid4
-from unittest.mock import patch
 
-# The application reads configuration at import time. Give this process its own
-# disposable SQLite database and eager in-memory task queue; never use preview data.
-_scratch = tempfile.TemporaryDirectory(prefix="recruitment-api-tests-")
-os.environ["DATABASE_URL"] = "sqlite:///" + (Path(_scratch.name) / "cases.sqlite3").as_posix()
-os.environ["CELERY_BROKER_URL"] = "memory://"
-os.environ["CELERY_RESULT_BACKEND"] = "cache+memory://"
-os.environ["CELERY_TASK_ALWAYS_EAGER"] = "true"
-# The AI text stage reads this file; point it at scratch so tests can never
-# reach a real provider key stored on this machine.
-os.environ["AI_SETTINGS_PATH"] = (Path(_scratch.name) / "no-ai-settings.json").as_posix()
+from environment import bootstrap_scratch_env, prepare_database, use_offline_network
 
+bootstrap_scratch_env()
+
+from app.db import SessionLocal  # noqa: E402
+from app.main import app  # noqa: E402
+from app.models import (  # noqa: E402
+    Artifact,
+    Assessment,
+    Claim,
+    CollectionRun,
+    Evidence,
+    LinkCheck,
+    Signal,
+)
 from fastapi.testclient import TestClient  # noqa: E402
 
-from app.db import Base, SessionLocal, engine  # noqa: E402
-from app.main import app  # noqa: E402
-from app.models import Artifact, Assessment, Claim, CollectionRun, Evidence, Signal  # noqa: E402
-
-Base.metadata.create_all(engine)
-atexit.register(engine.dispose)
+prepare_database()
 
 
 class InvestigationLifecycleTests(unittest.TestCase):
-    @classmethod
-    def setUpClass(cls) -> None:
-        # The scratch database is shared with test_hosted.py, which runs later
-        # in the same process, so cleanup happens at interpreter exit instead
-        # of at class teardown.
-        pass
-
     def setUp(self) -> None:
         self.client = TestClient(app)
         self.client.__enter__()
         self.addCleanup(self.client.__exit__, None, None, None)
+        use_offline_network(self)
 
     def create_case(self, message: str | None = None, key: str | None = None) -> dict:
         response = self.client.post(
@@ -91,6 +80,10 @@ class InvestigationLifecycleTests(unittest.TestCase):
                     for row in session.query(Evidence).filter_by(investigation_id=case["id"])
                 ],
                 "runs": [row.input_features for row in session.query(CollectionRun).filter_by(investigation_id=case["id"])],
+                "link_checks": [
+                    {"url": row.url, "final_url": row.final_url, "error": row.error}
+                    for row in session.query(LinkCheck).filter_by(investigation_id=case["id"])
+                ],
             }
         persisted_json = json.dumps(persisted)
         self.assertNotIn("Please pay the training fee", persisted_json)
@@ -139,13 +132,19 @@ class InvestigationLifecycleTests(unittest.TestCase):
         self.assertNotIn(rejected_text, response.text)
 
     def test_manual_retry_limit_is_enforced(self) -> None:
-        with patch("app.main.text_pipeline_task.delay", side_effect=RuntimeError("queue unavailable")),              patch("app.main.collect_task.delay", side_effect=RuntimeError("queue unavailable")):
+        with (
+            mock.patch("app.main.text_pipeline_task.delay", side_effect=RuntimeError("queue unavailable")),
+            mock.patch("app.main.collect_task.delay", side_effect=RuntimeError("queue unavailable")),
+        ):
             case = self.create_case()
         self.assertEqual(case["run_status"], "failed")
         self.assertEqual(case["runs"][-1]["manual_retry_count"], 0)
 
         for expected_count in (1, 2):
-            with patch("app.main.text_pipeline_task.delay", side_effect=RuntimeError("queue unavailable")),                  patch("app.main.collect_task.delay", side_effect=RuntimeError("queue unavailable")):
+            with (
+                mock.patch("app.main.text_pipeline_task.delay", side_effect=RuntimeError("queue unavailable")),
+                mock.patch("app.main.collect_task.delay", side_effect=RuntimeError("queue unavailable")),
+            ):
                 retried = self.client.post(f"/api/investigations/{case['id']}/retry")
             self.assertEqual(retried.status_code, 202, retried.text)
             self.assertEqual(retried.json()["run_status"], "failed")
@@ -168,6 +167,14 @@ class InvestigationLifecycleTests(unittest.TestCase):
         self.assertIn("10 email address candidate(s)", limit_evidence[0]["summary"])
         self.assertIn("10 host candidate(s)", limit_evidence[0]["summary"])
         self.assertIn("not a risk signal", limit_evidence[0]["limitations"])
+
+    def test_a_harmless_message_yields_no_signal_and_no_verdict(self) -> None:
+        case = self.create_case("We are hiring a backend engineer. The interview has two stages and a take-home task.")
+        self.assertEqual(case["run_status"], "succeeded")
+        self.assertEqual(case["signals"], [])
+        self.assertEqual(case["ai_verdicts"], [])
+        self.assertEqual(case["assessment_state"], "insufficient_evidence")
+
 
 if __name__ == "__main__":
     unittest.main()

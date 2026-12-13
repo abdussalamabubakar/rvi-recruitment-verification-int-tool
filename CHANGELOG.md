@@ -28,6 +28,27 @@ code. In short: the model proposes, and RVI decides what of it may stand.
   next steps, primary threat, red flags) say what RVI found instead of
   repeating a "completely safe, accept the offer" the policy rejected. The
   model's own words stay in the report, labelled as not accepted.
+- Pipeline order is fixed and deterministic-first: extraction, rules and
+  signals, link checks, model, policy, persist. Rules and extraction never
+  read model output. With the model disabled, failing, or rejected, the case
+  still completes with its rules result, marked as such.
+- The model can no longer choose what is fetched, trigger a second call, or
+  overwrite the rules layer's conclusion. The only write its output causes is
+  its own stored verdict.
+- Text cases get link checks too. Links come only from the submitted text, the
+  note, and OCR; each is checked once per case; only the link's origin is
+  stored; every check, including a failed one, becomes an evidence row with
+  its limitations. A fetched page title travels only as untrusted content and
+  is scanned for injection attempts.
+- "Update verdict" keeps the forensic fields (report, risk score, primary
+  threat, next steps), which the previous release dropped. The model's earlier
+  verdict enters as untrusted evidence and can never carry a new LEGIT
+  verdict; a rejected or discarded update leaves the previous verdict in
+  place.
+- Provider errors are stripped of any configured key before they are stored
+  or shown, and keys containing spaces or line breaks are refused.
+- The test suite covers the boundary end to end with a deliberately hostile
+  stub model, plus a migration round-trip test (160 tests).
 - Each verdict records what produced it: schema version, prompt hash,
   policy version, the model's own proposal before policy, and the map of
   evidence blocks it was given. Migration `0010_verdict_policy` adds the

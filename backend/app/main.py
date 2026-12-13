@@ -1,18 +1,17 @@
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
+
 from fastapi import Depends, FastAPI, Header, HTTPException, Query, Request, Response
-from fastapi.exceptions import RequestValidationError
 from fastapi.encoders import jsonable_encoder
+from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from sqlalchemy import text
 from sqlalchemy.orm import Session
 
-from . import services
 from .ai import provider
 from .ai import settings as ai_settings
 from .celery_app import collect_task, reverdict_task, text_pipeline_task, verify_task
-from . import config
 from .db import get_session
-from .models import CollectionRun, Investigation, LinkCheck, Screenshot
+from .models import CollectionRun, Investigation, Screenshot
 from .schemas import (
     AISettingsUpdate,
     ClaimCreate,
@@ -29,9 +28,7 @@ from .services import (
     create_verification,
     decode_data_url,
     delete_investigation,
-    get_investigation,
 )
-
 
 app = FastAPI(
     title="RVI — Recruitment Verification & Intelligence",
@@ -63,10 +60,10 @@ def mark_stale_run_failed(session: Session, item: Investigation) -> None:
         return
     started_at = run.started_at
     if started_at.tzinfo is None:
-        started_at = started_at.replace(tzinfo=timezone.utc)
-    if datetime.now(timezone.utc) - started_at < RUN_STALE_AFTER:
+        started_at = started_at.replace(tzinfo=UTC)
+    if datetime.now(UTC) - started_at < RUN_STALE_AFTER:
         return
-    now = datetime.now(timezone.utc)
+    now = datetime.now(UTC)
     run.status = "failed"
     run.completed_at = now
     run.source_outcomes = {"worker": "no completion recorded before the local task timeout"}
@@ -118,6 +115,10 @@ def serialize(investigation: Investigation):
             "source_platform": v.source_platform, "x_source_check_unavailable": v.x_source_check_unavailable,
             "risk_score": v.risk_score, "primary_threat": v.primary_threat,
             "next_steps": v.next_steps, "report": v.report,
+            "schema_version": v.schema_version, "prompt_hash": v.prompt_hash,
+            "policy_version": v.policy_version, "policy": v.policy,
+            "model_verdict": v.model_verdict, "model_risk_score": v.model_risk_score,
+            "citations": v.citations, "structured_output": v.structured_output,
         } for v in sorted(investigation.ai_verdicts, key=lambda v: v.created_at)],
         "link_checks": [{
             "id": c.id, "url": c.url, "final_url": c.final_url, "http_status": c.http_status,
@@ -132,12 +133,12 @@ def health(session: Session = Depends(get_session)):
     try:
         session.execute(text("SELECT 1"))
     except Exception:
-        raise HTTPException(status_code=503, detail={"status": "unavailable", "database": "unavailable", "broker": "unknown"})
+        raise HTTPException(status_code=503, detail={"status": "unavailable", "database": "unavailable", "broker": "unknown"}) from None
     try:
         with collect_task.app.connection_for_read() as connection:
             connection.ensure_connection(max_retries=0)
     except Exception:
-        raise HTTPException(status_code=503, detail={"status": "unavailable", "database": "ok", "broker": "unavailable"})
+        raise HTTPException(status_code=503, detail={"status": "unavailable", "database": "ok", "broker": "unavailable"}) from None
     return {"status": "ok", "database": "ok", "broker": "ok"}
 
 
@@ -171,7 +172,7 @@ def create(
             if created:
                 run = session.get(CollectionRun, run_id)
                 run.status = "failed"
-                run.completed_at = datetime.now(timezone.utc)
+                run.completed_at = datetime.now(UTC)
                 run.source_outcomes = {"queue": "unavailable"}
                 investigation.run_status = "failed"
                 session.commit()
@@ -192,7 +193,7 @@ def verify(
     try:
         image_bytes, mime = decode_data_url(payload.image)
     except ValueError as exc:
-        raise HTTPException(status_code=422, detail=str(exc))
+        raise HTTPException(status_code=422, detail=str(exc)) from None
     investigation, run_id, created = create_verification(
         session, image_bytes, mime, payload.text, payload.title, request_key,
     )
@@ -205,7 +206,7 @@ def verify(
             if created:
                 run = session.get(CollectionRun, run_id)
                 run.status = "failed"
-                run.completed_at = datetime.now(timezone.utc)
+                run.completed_at = datetime.now(UTC)
                 run.source_outcomes = {"queue": "unavailable"}
                 investigation.run_status = "failed"
                 session.commit()
@@ -229,7 +230,10 @@ def read_ai_settings():
 
 @app.put("/api/settings/ai")
 def write_ai_settings(payload: AISettingsUpdate):
-    saved = ai_settings.save_ai_settings(payload.base_url, payload.api_key, payload.model, payload.xai_api_key)
+    try:
+        saved = ai_settings.save_ai_settings(payload.base_url, payload.api_key, payload.model, payload.xai_api_key)
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from None
     if not saved["api_key"]:
         raise HTTPException(status_code=422, detail="An API key is required")
     return ai_settings.public_view()
@@ -237,14 +241,14 @@ def write_ai_settings(payload: AISettingsUpdate):
 
 @app.get("/api/settings/ai/models")
 def list_ai_models():
-    config = ai_settings.load_ai_settings()
-    if config is None:
+    stored = ai_settings.load_ai_settings()
+    if stored is None:
         return {"configured": False, "models": [], "default": ""}
     try:
-        models = provider.list_models(config["base_url"], config["api_key"])
+        models = provider.list_models(stored["base_url"], stored["api_key"])
     except Exception:
         return {"configured": True, "models": [], "default": ""}
-    return {"configured": True, "models": models, "default": provider.pick_default_model(models, ai_settings.MODEL_PREFERENCES) or config["model"]}
+    return {"configured": True, "models": models, "default": provider.pick_default_model(models, ai_settings.MODEL_PREFERENCES) or stored["model"]}
 
 
 @app.get("/api/settings/ocr")
@@ -258,14 +262,14 @@ def run_ocr(payload: VerificationCreate, session: Session = Depends(get_session)
     try:
         image_bytes, _mime = decode_data_url(payload.image)
     except ValueError as exc:
-        raise HTTPException(status_code=422, detail=str(exc))
+        raise HTTPException(status_code=422, detail=str(exc)) from None
     from .ocr import extract_text
     try:
         text = extract_text(image_bytes)
     except ImportError:
-        raise HTTPException(status_code=503, detail="Offline OCR is not installed on this instance")
+        raise HTTPException(status_code=503, detail="Offline OCR is not installed on this instance") from None
     except Exception as exc:
-        raise HTTPException(status_code=422, detail=f"OCR failed: {str(exc).strip()[:180]}")
+        raise HTTPException(status_code=422, detail=f"OCR failed: {str(exc).strip()[:180]}") from None
     return {"text": text}
 
 
@@ -310,15 +314,12 @@ def reverdict(investigation_id: str, session: Session = Depends(get_session)):
         raise HTTPException(status_code=404, detail="Investigation not found")
     run = session.query(CollectionRun).filter_by(investigation_id=investigation_id).with_for_update().first()
     if run is None or run.status != "succeeded":
-        raise HTTPException(status_code=409, detail="Finish the current verification before updating its verdict")
-    has_checks = session.query(LinkCheck.id).filter_by(investigation_id=investigation_id).first() is not None
-    if not has_checks:
-        raise HTTPException(status_code=409, detail="No link results are available to add to the verdict")
+        raise HTTPException(status_code=409, detail="Finish the current verification before updating its verdict") from None
     try:
         reverdict_task.delay(investigation_id)
     except Exception:
         run.status = "failed"
-        run.completed_at = datetime.now(timezone.utc)
+        run.completed_at = datetime.now(UTC)
         run.source_outcomes = {"reverdict": "queue unavailable"}
         item.run_status = "failed"
         session.commit()
@@ -391,7 +392,7 @@ def retry(investigation_id: str, session: Session = Depends(get_session)):
         task.delay(item.id)
     except Exception:
         run.status = "failed"
-        run.completed_at = datetime.now(timezone.utc)
+        run.completed_at = datetime.now(UTC)
         run.source_outcomes = {"queue": "unavailable"}
         item.run_status = "failed"
         session.commit()

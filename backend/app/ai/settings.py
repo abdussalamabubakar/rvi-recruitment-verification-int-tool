@@ -27,13 +27,23 @@ def load_ai_settings() -> dict | None:
     }
 
 
+def _clean_key(value: str, label: str) -> str:
+    """A key is one token. A space or control character inside one means a
+    paste went wrong, and a client that rejects the header can quote its value
+    back in the error text, which would put the key on screen."""
+    key = value.strip()
+    if any(character.isspace() or ord(character) < 32 or ord(character) == 127 for character in key):
+        raise ValueError(f"The {label} must not contain spaces or line breaks")
+    return key
+
+
 def save_ai_settings(base_url: str, api_key: str, model: str, xai_api_key: str = "") -> dict:
     current = load_ai_settings()
     payload = {
         "base_url": (base_url or (current or {}).get("base_url") or DEFAULT_BASE_URL).strip() or DEFAULT_BASE_URL,
-        "api_key": (api_key or (current or {}).get("api_key") or "").strip(),
+        "api_key": _clean_key(api_key or (current or {}).get("api_key") or "", "API key"),
         "model": (model or (current or {}).get("model") or DEFAULT_MODEL).strip() or DEFAULT_MODEL,
-        "xai_api_key": (xai_api_key or (current or {}).get("xai_api_key") or "").strip(),
+        "xai_api_key": _clean_key(xai_api_key or (current or {}).get("xai_api_key") or "", "xAI key"),
     }
     path = Path(AI_SETTINGS_PATH)
     path.parent.mkdir(parents=True, exist_ok=True)

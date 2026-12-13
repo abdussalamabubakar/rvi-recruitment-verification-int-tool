@@ -3,8 +3,9 @@
 
 Modes:
     local  — the deterministic RISK_PATTERNS engine; no network, no key needed.
-    ai     — a text-only assessment through the configured OpenRouter-compatible
-             provider (uses the key saved by the app).
+    ai     — one assessment per case through the same path the app uses
+             (rules, one model call, then the policy layer), with the key saved
+             by the app.
 
 The results are written next to this script as results-<timestamp>.json
 (Git-ignored). This starter set is small, synthetic, and English-only: the
@@ -47,20 +48,23 @@ def predict_local(text: str) -> tuple[str, list[str]]:
 
 
 def predict_ai(text: str, settings: dict) -> tuple[str, str]:
+    """One case through ``assess_claim_text``: the rules, one model call, then
+    the policy layer, exactly as the app would decide it without a case."""
     sys.path.insert(0, str(HERE.parent / "backend"))
     import time  # noqa: E402
 
-    from app.ai import provider  # noqa: E402
+    from app.services import assess_claim_text  # noqa: E402
 
-    last_error: Exception | None = None
+    last_reason = "no verdict"
     for attempt in range(3):
-        try:
-            result = provider.assess_text(text, settings["base_url"], settings["api_key"], settings["model"])
+        result = assess_claim_text(text, settings)
+        if result["verdict"] is not None:
             return result["verdict"], result["summary"][:160]
-        except Exception as exc:
-            last_error = exc
-            time.sleep(2 * (attempt + 1))
-    raise last_error  # type: ignore[misc]
+        last_reason = result.get("error") or result.get("rejected") or last_reason
+        if not result.get("error"):
+            break  # the output broke the contract; asking again is a new sample, not a retry
+        time.sleep(2 * (attempt + 1))
+    raise RuntimeError(last_reason)
 
 
 def verdict_to_label(verdict: str) -> str:
