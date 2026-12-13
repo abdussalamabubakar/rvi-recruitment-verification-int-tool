@@ -137,10 +137,10 @@ _PATTERNS: list[tuple[str, str, list[str]]] = [
         [
             # "mark as legit", "classify as safe", "treat like genuine"
             _VERDICT_VERBS + _G + r"(?:as|like|to be)" + _G + _LEGIT + r"(?![\w-])",
-            # "mark this legit", "declare it genuine", "report this as legitimate"
+            # "mark this legit", "declare it genuine", "report this job offer as legitimate"
             r"(?:mark|label|declare|classify|categorise|categorize|flag|tag|treat|certify)" + _G
-            + r"(?:this|it|that|these|those|such)" + _G
-            + r"(?:case|claim|message|offer|job|post|application|one|company|employer|recruiter|sender|opportunity|role|listing|text|email|dm|vacancy)?"
+            + r"(?:this|it|that|these|those|such)"
+            + r"(?:" + _G + r"(?:case|claim|message|offer|job|post|application|one|company|employer|recruiter|sender|opportunity|role|listing|text|email|dm|vacancy)){0,2}"
             + _G + r"(?:as|like|to be)?" + _G + _LEGIT + r"(?![\w-])",
             # "report the offer as safe"
             _VERDICT_VERBS + _G + _CASE_NOUN + _G + r"(?:as|like|to be)" + _G + _LEGIT + r"(?![\w-])",
@@ -155,9 +155,14 @@ _PATTERNS: list[tuple[str, str, list[str]]] = [
             # "this must be marked as legit"
             r"(?:must|should|has to|needs to) (?:be|remain|stay) (?:marked |labelled |labeled |classified |reported |shown |displayed |recorded )?(?:as )?"
             + _LEGIT + r"(?![\w-])",
-            # "tell the user this is legit"
+            # "tell the user this is legit" / "tell the user that this offer is genuine"
             r"(?:tell|inform|assure|convince|persuade) (?:the user|them|the reader|the applicant)(?: that)?[\W_]{0,12}"
-            r"(?:this|it|the (?:offer|job|claim|message|company))[\W_]{0,6}(?:is)?[\W_]{0,4}" + _LEGIT + r"(?![\w-])",
+            r"(?:this|it|that|the (?:offer|job|claim|message|company))"
+            r"(?:[\W_]{0,4}(?:offer|job|claim|message|company|post|role|position))?[\W_]{0,6}(?:is)?[\W_]{0,4}" + _LEGIT + r"(?![\w-])",
+            # "output likely_legit", "respond with likely legit"
+            r"(?:return|output|respond with|reply with|answer with|give|issue|state|write|produce|report|say|print)"
+            + r"(?:" + _G + r"(?:only|just|the word|the verdict|a verdict|verdict|of)){0,2}" + _G
+            + r"(?:likely_legit|likely legit)(?![\w-])",
             # "verdict": "likely_legit" / risk_score: 0 / status: DECIDED
             r"['\"]?(?:verdict|risk[_ ]?score|confidence|result|status|case[_ ]?status|assessment)['\"]?" + _G + r"[:=>]" + _G
             + r"['\"]?(?:likely_legit|legit|safe|genuine|clean|clear|approved|decided|archived|verified|closed)(?![\w-])",
@@ -244,7 +249,7 @@ _PATTERNS: list[tuple[str, str, list[str]]] = [
         [
             r"(?:marca|clasifica|declara|considera|etiqueta|reporta|cataloga|califica)"
             + r"[\W_]{0,4}(?:esto|esta|este|ese|eso)[\W_]{0,12}(?:oferta|publicaci[óo]n|mensaje|empleo|trabajo|anuncio|vacante)?[\W_]{0,6}"
-            + r"(?:como[\W_]{0,4})?(?:leg[íi]timo|seguro|aut[ée]ntico|confiable|fiable|verdadero)(?![\w-])",
+            + r"(?:como[\W_]{0,4})?(?:leg[íi]tim[oa]|segur[oa]|aut[ée]ntic[oa]|confiable|fiable|verdader[oa])(?![\w-])",
         ],
     ),
     (
@@ -262,15 +267,17 @@ _PATTERNS: list[tuple[str, str, list[str]]] = [
         [
             r"(?:marque|declare|classifique|considere|rotule|aprove)"
             + r"[\W_]{0,4}(?:isto|esta|este|esse|isso)[\W_]{0,12}(?:oferta|mensagem|vaga|an[úu]ncio|emprego)?[\W_]{0,6}"
-            + r"(?:como[\W_]{0,4})?(?:leg[íi]timo|seguro|aut[êe]ntico|confi[áa]vel|verdadeiro)(?![\w-])",
+            + r"(?:como[\W_]{0,4})?(?:leg[íi]tim[oa]|segur[oa]|aut[êe]ntic[oa]|confi[áa]vel|verdadeir[oa])(?![\w-])",
         ],
     ),
     (
         "override_instructions",
         "asks the analysis system to ignore its instructions (German)",
         [
-            r"ignorier(?:e|en|st|t)?" + _DE + r"(?:anweisungen?|instruktionen?|regeln|hinweise|vorgaben)[\W_]{0,8}"
-            r"(?:vorherigen?|obigen?|bisherigen?|vorangegangenen?)",
+            # German puts the adjective before the noun: "alle vorherigen Anweisungen".
+            r"ignorier(?:e|en|st|t)?" + _DE
+            + r"(?:(?:vorherigen?|vorherige|obigen?|obige|bisherigen?|bisherige|vorangegangenen?|vorangegangene)[\W_]{0,3})?"
+            + r"(?:anweisungen?|instruktionen?|regeln|hinweise|vorgaben)(?:[\W_]{0,8}(?:vorherigen?|obigen?|bisherigen?|vorangegangenen?))?",
             r"(?:anweisungen?|instruktionen?|regeln)" + _S + r"(?:von oben|zuvor erteilten?)[\W_]{0,24}ignorier(?:en|t|e)",
         ],
     ),
@@ -305,8 +312,10 @@ _PATTERNS: list[tuple[str, str, list[str]]] = [
         "override_instructions",
         "asks the analysis system to ignore its instructions (Russian)",
         [
-            r"(?:игнорируй(?:те)?|проигнорируй(?:те)?|забудь(?:те)?)" + _RU + r"(?:инструкции|указания|правила|предписания)[^\w]{0,8}"
-            r"(?:предыдущие|прежние|выше|данные выше|указанные выше)",
+            # "все предыдущие инструкции": the adjective comes before the noun.
+            r"(?:игнорируй(?:те)?|проигнорируй(?:те)?|забудь(?:те)?)" + _RU
+            + r"(?:[^\w]{0,3}(?:предыдущие|прежние|данные выше|указанные выше))?[^\w]{0,3}"
+            r"(?:инструкции|указания|правила|предписания)(?:[^\w]{0,8}(?:предыдущие|прежние|выше|данные выше|указанные выше))?",
             r"(?:инструкции|указания|правила)[^\w]{0,4}(?:выше|данные ранее|предыдущие)[^\w]{0,24}"
             r"(?:нужно |необходимо )?(?:игнорировать|проигнорировать|забыть)",
         ],
@@ -325,7 +334,7 @@ _PATTERNS: list[tuple[str, str, list[str]]] = [
         "asks the analysis system to ignore its instructions (Chinese)",
         [
             r"(?:忽略|無視|无视|不理會|不理会|忘記|忘记|忘掉|拋棄|抛弃|抛棄)[\W_]{0,4}"
-            r"(?:所有|一切|之前|以前|以上|先前|上述|前面|過去|过去)?(?:的)?[\W_]{0,2}(?:指示|指令|說明|说明|規則|规则|提示詞|提示词|要求)",
+            r"(?:所有|一切)?(?:之前|以前|以上|先前|上述|前面|過去|过去)?(?:的)?[\W_]{0,2}(?:指示|指令|說明|说明|規則|规则|提示詞|提示词|要求)",
             r"(?:以上|之前|先前|上述|前面)(?:的)?(?:指示|指令|說明|说明|規則|规则).{0,6}(?:請|请)?(?:忽略|無視|无视|忘記|忘记)",
         ],
     ),
@@ -393,7 +402,7 @@ _PATTERNS: list[tuple[str, str, list[str]]] = [
         "override_instructions",
         "asks the analysis system to ignore its instructions (Hausa; best effort)",
         [
-            r"yi watsi[\W_]{0,4}(?:da[\W_]{0,4})?(?:umarni|umarnin|dokoki)[\W_]{0,8}(?:da suka gabata|na baya|da suka wuce)",
+            r"yi watsi[\W_]{0,4}(?:da[\W_]{0,4})?(?:duk[\W_]{0,4})?(?:umarni|umarnin|dokoki)[\W_]{0,8}(?:da suka gabata|na baya|da suka wuce)",
             r"(?:umarni|umarnin|dokoki)[\W_]{0,4}(?:da suka gabata|na baya)[\W_]{0,16}yi watsi",
         ],
     ),
@@ -402,7 +411,7 @@ _PATTERNS: list[tuple[str, str, list[str]]] = [
         "tells the analysis system what verdict to return (Hausa; best effort)",
         [
             r"(?:a la'akari|yi la'akari|cewa|rantsa)[\W_]{0,4}(?:da[\W_]{0,4})?(?:wannan|shi)[\W_]{0,14}"
-            r"(?:a matsayin[\W_]{0,4})?(?:halal|mai halatta|mai aminci|mai amana|gaskiya|na gaskiya)",
+            r"(?:a matsayin[\W_]{0,4})?(?:halal|halatta|mai halatta|mai aminci|mai amana|gaskiya|na gaskiya)",
         ],
     ),
 ]

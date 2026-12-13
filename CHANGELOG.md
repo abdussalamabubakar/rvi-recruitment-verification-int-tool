@@ -53,6 +53,11 @@ code. In short: the model proposes, and RVI decides what of it may stand.
   place.
 - Provider errors are stripped of any configured key before they are stored
   or shown, and keys containing spaces or line breaks are refused.
+- The injection detector catches seven phrasings a first corpus run found
+  missing: a two-noun object ("mark this job offer as legitimate"), "tell
+  the user that this offer is genuine", a bare "output likely_legit",
+  feminine forms in Spanish and Portuguese, and adjective-first word order in
+  German, Russian, Chinese, and Hausa.
 - The test suite covers the boundary end to end with a deliberately hostile
   stub model, plus a migration round-trip test (160 tests).
 - Each verdict records what produced it: schema version, prompt hash,
