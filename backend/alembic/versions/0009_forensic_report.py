@@ -3,8 +3,8 @@
 report: full markdown forensic report; risk_score 0-100; primary_threat;
 next_steps: 2-3 recommended independent actions.
 
-Revision ID: 0010_forensic_report
-Revises: 0009_x_source_routing
+Revision ID: 0009_forensic_report
+Revises: 0008_x_source_routing
 Create Date: 2026-10-06
 """
 from alembic import op

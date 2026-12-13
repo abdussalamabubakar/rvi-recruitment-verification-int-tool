@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Threadline command-line client.
+"""RVI command-line client.
 
 Thin wrapper over the local REST API — no second business-logic layer.
 Examples:
