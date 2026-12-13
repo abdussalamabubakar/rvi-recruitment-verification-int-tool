@@ -1033,6 +1033,20 @@ def session_scope():
     return SessionLocal()
 
 
+def sniff_image(image: bytes) -> str | None:
+    """The image type the bytes actually are, by their signature. None when
+    they are not a PNG, JPEG, WEBP, or GIF at all."""
+    if image.startswith(b"\x89PNG\r\n\x1a\n"):
+        return "image/png"
+    if image.startswith(b"\xff\xd8\xff"):
+        return "image/jpeg"
+    if image[:6] in (b"GIF87a", b"GIF89a"):
+        return "image/gif"
+    if len(image) >= 12 and image[:4] == b"RIFF" and image[8:12] == b"WEBP":
+        return "image/webp"
+    return None
+
+
 def decode_data_url(data_url: str) -> tuple[bytes, str]:
     header, _, payload = data_url.partition(",")
     mime = header[5 : header.index(";")]
@@ -1044,7 +1058,13 @@ def decode_data_url(data_url: str) -> tuple[bytes, str]:
         raise ValueError("Image payload is not valid base64") from None
     if not image or len(image) > MAX_IMAGE_BYTES:
         raise ValueError("Image is empty or larger than the 8 MB limit")
-    return image, mime
+    # The declared type is not taken on trust. What is stored and later served
+    # is the type the bytes actually are, and anything that is not an image is
+    # refused here, so a screenshot can never be used to park a file.
+    actual = sniff_image(image)
+    if actual is None:
+        raise ValueError("The payload is not a PNG, JPEG, WEBP, or GIF image")
+    return image, actual
 
 
 def create_verification(session: Session, image_bytes: bytes, mime: str, text: str, title: str, request_key: str | None = None):

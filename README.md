@@ -72,7 +72,7 @@ uvicorn app.main:app --port 8000         # from backend/, with a DATABASE_URL li
 
 The backend ships an MCP (Model Context Protocol) server over stdio. Point your agent at it and it gains eight tools: `verify_recruitment_claim`, `get_verification_verdict`, `create_recruitment_investigation`, `list_recruitment_investigations`, `get_recruitment_investigation`, `add_recruitment_claim`, `record_user_observation`, `delete_recruitment_investigation`.
 
-The server talks to the local API only, refuses any non-loopback base URL, and never touches a proxy.
+The server talks to the local API only, refuses any non-loopback base URL, never touches a proxy, and never reads files from disk: a screenshot is passed as `image_base64` (bytes the caller already holds), and the API accepts it only if its bytes really are a PNG, JPEG, WEBP, or GIF. The verdict a tool returns is the verdict after RVI's policy layer, with the record of anything that layer changed, never the model's raw proposal.
 
 **Claude Code** (`.mcp.json` in the repo root, or `claude mcp add`):
 

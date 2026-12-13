@@ -5,6 +5,12 @@
 Engineering hardening, phase 1: the trust boundary moves into application
 code. In short: the model proposes, and RVI decides what of it may stand.
 
+- **Breaking:** the MCP tool `verify_recruitment_claim` no longer accepts
+  `image_path`. The server never reads files from disk; pass screenshot bytes
+  as `image_base64`. The API also refuses any upload whose bytes are not a
+  PNG, JPEG, WEBP, or GIF and stores the type the bytes say they are, so a
+  screenshot cannot be used to park a file.
+
 - Tests share one scratch-environment bootstrap (disposable SQLite database,
   eager task queue, scratch settings file) and an offline guard, so no test can
   reach a real provider key or the network.

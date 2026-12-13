@@ -1,12 +1,9 @@
 """Local stdio MCP adapter over the local application API."""
-import base64
-import mimetypes
 import os
 import time
-from pathlib import Path
 from typing import Literal
-from uuid import uuid4
 from urllib.parse import urlsplit
+from uuid import uuid4
 
 import httpx
 from mcp.server import MCPServer
@@ -141,22 +138,12 @@ def record_user_observation(
 def verify_recruitment_claim(
     message: str = "",
     title: str = "Recruitment claim review",
-    image_path: str | None = None,
     image_base64: str | None = None,
     wait_for_verdict: bool = False,
 ) -> dict:
-    """Verify a recruitment claim from text and/or a screenshot. Provide a local image_path or raw image_base64. The screenshot and text go to the AI provider configured in the app's AI settings; everything is stored locally. With wait_for_verdict the tool polls up to ~2 minutes and returns the verdict."""
+    """Verify a recruitment claim from text and/or a screenshot. A screenshot is passed as image_base64 (a data URL or raw base64 of PNG, JPEG, WEBP, or GIF bytes); this server never reads files from disk, so pass bytes you already hold. The screenshot and text go to the model provider configured in the app's settings; everything else is stored locally. With wait_for_verdict the tool polls up to ~2 minutes and returns the verdict, which is the verdict after RVI's policy layer, not the model's raw proposal."""
     image = None
-    if image_path:
-        path = Path(image_path)
-        if not path.is_file():
-            return {"error": "image_not_found", "image_path": image_path}
-        data = path.read_bytes()
-        if len(data) > 8 * 1024 * 1024:
-            return {"error": "image_too_large", "max_bytes": 8 * 1024 * 1024}
-        mime = mimetypes.guess_type(path.name)[0] or "image/png"
-        image = "data:" + mime + ";base64," + base64.b64encode(data).decode("ascii")
-    elif image_base64:
+    if image_base64:
         image = image_base64 if image_base64.startswith("data:") else "data:image/png;base64," + image_base64
     if image is None and not message.strip():
         return {"error": "nothing_to_verify", "hint": "Provide message text and/or a screenshot"}
@@ -204,8 +191,14 @@ def _verdict_summary(state: dict) -> dict:
         "verdict": latest["verdict"],
         "confidence": latest["confidence"],
         "summary": latest["summary"],
+        "risk_score": latest["risk_score"],
+        "primary_threat": latest["primary_threat"],
+        "next_steps": latest["next_steps"],
         "red_flags": latest["red_flags"],
         "green_flags": latest["green_flags"],
+        # What the policy layer changed, so an agent never reports the model's
+        # proposal as the verdict.
+        "policy": latest.get("policy"),
         "model": latest["model"],
     }
 
