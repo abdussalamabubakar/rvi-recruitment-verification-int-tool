@@ -11,8 +11,9 @@
 .verdict-panel.verdict-scam{background:#2a1414;border-color:#7a4a42}
 .verdict-panel.verdict-legit{background:#12201a;border-color:#3f6a50}
 .verdict-panel.verdict-unclear{background:#262115;border-color:#7a6a42}
+.verdict-panel.verdict-stale{background:#262115;border-color:#7a6a42}
 .verdict-badge{color:#fff;flex-direction:column;background:#00000042;border-radius:5px;place-content:center;text-align:center;font-weight:700;font-size:16px;letter-spacing:1px;min-width:130px;padding:14px 10px;display:flex;align-self:stretch}
-.verdict-scam .verdict-badge{color:#f0b9ae}.verdict-legit .verdict-badge{color:#a9d4b4}.verdict-unclear .verdict-badge{color:#e4c58e}
+.verdict-scam .verdict-badge{color:#f0b9ae}.verdict-legit .verdict-badge{color:#a9d4b4}.verdict-unclear .verdict-badge,.verdict-stale .verdict-badge{color:#e4c58e}
 .verdict-confidence{font-size:9px;font-weight:400;letter-spacing:.5px;margin-top:6px;opacity:.8}
 .verdict-body{flex:1;min-width:0}
 .verdict-summary{color:#dfe6df;margin:0 0 10px;font-size:12px;line-height:1.6}
@@ -53,6 +54,38 @@
 .link-check{align-items:flex-start}
 .link-status{border-radius:50%;flex:none;width:8px;height:8px;margin-top:5px}
 .link-status.good{background:#7fce8f}.link-status.warn{background:#dcc08a}.link-status.bad{background:#e0968a}
+/* Phase 1 (trust boundary) additions. A link that answers is an observation, not a good sign. */
+.link-status.neutral{background:#8fa89a}
+.result.unavailable{color:#dcc08a}
+.policy-note{color:#e4c58e;background:#2a2318;border:1px solid #7a6a42;border-radius:5px;gap:9px;margin:0 0 12px;padding:10px 11px;display:flex}
+.policy-note svg{flex:none;margin-top:1px}
+.policy-note strong{font:9px var(--mono);letter-spacing:1px;display:block;margin-bottom:3px}
+.policy-note p{color:#d9cba3;margin:0;font-size:10.5px;line-height:1.6;overflow-wrap:anywhere}
+.model-report{color:#9da89f;margin:0 0 12px;font-size:10px}
+.model-report summary{cursor:pointer;color:#b9a86e}
+.model-report .report{border-left:2px solid #4a3f28;margin-top:9px;padding-left:11px;opacity:.85}
+.cite{font:8px var(--mono);color:#b9d4bf;background:#1f2d24;border:1px solid #3c5949;border-radius:3px;padding:0 3px;margin:0 1px;cursor:help}
+.cite-legend{color:#85928a;font:9px var(--mono);line-height:1.8;margin:0 0 10px;overflow-wrap:anywhere}
+.cite-legend b{color:#b9d4bf;font-weight:400}
+.verdict-missing{color:#dcc08a!important}
+.reverdict-row{flex-wrap:wrap;align-items:center;gap:10px;margin:12px 0 26px;display:flex}
+.reverdict-row .retry-button{margin-left:0}
+.reverdict-row>span{color:#7f8c80;font-size:9px;line-height:1.5;flex:1;min-width:180px}
+/* "NOT CHECKED · <reason>" is longer than the states this chip was sized for. */
+.link-check .claim-state{max-width:55%;white-space:normal;overflow-wrap:anywhere;text-align:right}
+/* Phones: the verdict badge sits above its report instead of squeezing it into a column. */
+@media (width<=640px){
+  .verdict-panel{flex-direction:column}
+  .verdict-badge{width:100%;min-width:0}
+  .verdict-body{width:100%}
+  .section-head>div{min-width:0;flex:1}
+  .section-head>span{flex:none;white-space:nowrap;padding-left:10px}
+  .link-body strong{overflow-wrap:anywhere}
+  /* A long outcome ("NOT CHECKED · …") goes under the address instead of squeezing it. */
+  .link-check{flex-wrap:wrap}
+  .link-check .claim-state{flex-basis:100%;max-width:none;margin:4px 0 0 18px;text-align:left}
+  .reverdict-row>span{flex-basis:100%}
+}
 .link-body{flex:1;min-width:0;display:block}
 .link-body strong{color:#dbe4dc;font-size:11px;display:block}
 .link-body small{color:#85928a;font:9px var(--mono);word-break:break-all;display:block;margin-top:2px}

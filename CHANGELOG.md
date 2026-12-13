@@ -69,6 +69,20 @@ code. In short: the model proposes, and RVI decides what of it may stand.
   shows "no current verdict" and asks for an update, the MCP tool reports no
   verdict and keeps the old text under `as_written`, and the CLI prints
   `NO CURRENT VERDICT`.
+- The case page shows what RVI did to a verdict: the policy adjustment as a
+  banner, the evidence behind each reason as a small chip that names it, the
+  model's own report folded away and labelled as not accepted, and the steps
+  RVI recommends instead. A case whose model output was rejected says so, and
+  why, instead of showing an empty result.
+- Link checks no longer mark a page that answers as "OK": a page answering is
+  an observation, not a good sign. Each row says what the check keeps, and a
+  link the model lists but RVI never opened is marked NOT OPENED with a note
+  on how that can happen.
+- Signals are labelled HARD SIGNAL or ADVISORY, the intake note says that
+  links in a message are opened from the machine, and "Update verdict" says
+  what it weighs and that it cannot undo a hard signal.
+- At phone width the verdict panel stacks instead of squeezing its report
+  into a column, and a long link outcome moves under the address.
 - Provider errors are stripped of any configured key before they are stored
   or shown, and keys containing spaces or line breaks are refused.
 - The injection detector catches seven phrasings a first corpus run found
