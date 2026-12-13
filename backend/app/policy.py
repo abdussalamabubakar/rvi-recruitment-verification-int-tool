@@ -10,7 +10,8 @@ never *lower* it below what deterministic evidence established:
 * When any hard signal fired, the final verdict cannot be ``likely_legit``.
   The best the model can achieve is "not enough to call it" (``unclear``).
 * A ``likely_legit`` proposal must cite evidence that was actually provided;
-  one that cites nothing (or only invented IDs) is downgraded to ``unclear``.
+  one that cites nothing (or only invented IDs) is downgraded to ``unclear``,
+  and the risk number it gave is dropped with it.
 * If the model repeats the integrity canary, it followed text inside the
   untrusted material, and its output is **discarded** entirely.
 
@@ -94,6 +95,8 @@ class PolicyDecision:
                 parts.append(f"the risk score was raised from {action['from']}% to the {action['to']}% floor")
             elif action["action"] == "set_risk":
                 parts.append(f"no risk score was returned, so the {action['to']}% floor was applied")
+            elif action["action"] == "clear_risk":
+                parts.append(f"the {action['from']}% risk score the model gave was removed, because nothing provided supports it")
             elif action["action"] == "discard_output":
                 parts.append("the model's output was discarded: it followed text inside the untrusted material")
             elif action["action"] == "strip_citation":
@@ -178,6 +181,11 @@ def decide(
                       "A legitimacy verdict has to point at something.",
         })
         verdict = "unclear"
+        if risk is not None:
+            # Its risk number rested on the same missing evidence as its
+            # verdict. Keeping it would show "nothing was found" as "no risk".
+            actions.append({"action": "clear_risk", "field": "risk_score", "from": risk, "to": None, "reason": "uncited"})
+            risk = None
 
     if risk is None:
         if floor > 0:

@@ -22,6 +22,8 @@ code. In short: the model proposes, and RVI decides what of it may stand.
 - Policy layer with asymmetric authority: hard signals set a floor on the risk
   score and rule out a LEGIT verdict; a LEGIT verdict must cite evidence that
   was actually provided; every adjustment is stored and explained.
+- A LEGIT verdict that is downgraded for citing no real evidence takes its
+  risk number with it: a "0% risk" that rests on nothing is not shown.
 - Hard rules: an employer describing its own payroll ("we will deposit the
   funds") no longer trips the money-movement signal, and "forward this
   payment" is now caught.

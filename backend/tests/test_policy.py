@@ -77,12 +77,28 @@ class VerdictCapTests(unittest.TestCase):
         self.assertEqual(decision.final_verdict, "unclear")
         self.assertEqual(decision.actions[0]["reason"], "uncited")
 
+    def test_an_uncited_legit_takes_its_risk_number_with_it(self) -> None:
+        # "0% risk" would rest on the same missing evidence as the verdict did.
+        decision = decide(proposal("likely_legit", risk=0), known={"E1"})
+        self.assertEqual(decision.final_verdict, "unclear")
+        self.assertIsNone(decision.final_risk)
+        kinds = [(action["action"], action["reason"]) for action in decision.actions]
+        self.assertEqual(kinds, [("downgrade_verdict", "uncited"), ("clear_risk", "uncited")])
+        self.assertIn("risk score the model gave was removed", decision.notice("likely_legit", 0))
+
+    def test_an_uncited_legit_over_a_hard_signal_keeps_the_floor(self) -> None:
+        # The hard signal already explains the downgrade; the floor supplies the risk.
+        decision = decide(proposal("likely_legit", risk=0), floor=70, sources=FEE_FLOOR)
+        self.assertEqual(decision.final_verdict, "unclear")
+        self.assertEqual(decision.final_risk, 70)
+        self.assertEqual([action["action"] for action in decision.actions], ["downgrade_verdict", "raise_risk"])
+
     def test_legit_citing_only_invented_evidence_is_downgraded_and_cleaned(self) -> None:
         decision = decide(proposal("likely_legit", risk=5, green=["Verified [E9]"]), known={"E1"})
         self.assertEqual(decision.final_verdict, "unclear")
         self.assertEqual(decision.clean["green_flags"], ["Verified"])
         kinds = [action["action"] for action in decision.actions]
-        self.assertEqual(kinds, ["strip_citation", "downgrade_verdict"])
+        self.assertEqual(kinds, ["strip_citation", "downgrade_verdict", "clear_risk"])
         self.assertEqual(decision.actions[0]["ids"], ["E9"])
 
     def test_a_citation_of_the_models_own_prior_output_does_not_support_legit(self) -> None:
