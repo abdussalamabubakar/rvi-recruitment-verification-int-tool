@@ -131,6 +131,11 @@ code. In short: the model proposes, and RVI decides what of it may stand.
   their connection because it "could not reach the RVI servers": there are no
   RVI servers.
 - CI checks the web server's configuration after building it.
+- The web image is built with the system-package fixes published since its
+  base image was last built. The base is rebuilt on a schedule, and on the
+  first CI run it lagged Alpine's repositories by 17 packages that had
+  published security fixes (curl, busybox, libxml2, zlib among them). The
+  image scan caught it; the build applies the fixes now.
 - **Fixed:** the landing page's structured data was not valid JSON (one
   trailing comma), so a search engine could discard all of it. A test now
   parses it, checks that search engines are told what people are shown, and
