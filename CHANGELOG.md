@@ -131,6 +131,10 @@ code. In short: the model proposes, and RVI decides what of it may stand.
   their connection because it "could not reach the RVI servers": there are no
   RVI servers.
 - CI checks the web server's configuration after building it.
+- **Fixed:** the landing page's structured data was not valid JSON (one
+  trailing comma), so a search engine could discard all of it. A test now
+  parses it, checks that search engines are told what people are shown, and
+  that the page makes no claim of complete detection.
 
 ## 1.0.0 — 2026-10-18
 
