@@ -1,0 +1,185 @@
+name: CI
+
+# Every check runs offline: the tests use a scratch database and a stub model,
+# and never reach a provider key or the network.
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  tests:
+    name: Backend tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: |
+            requirements.txt
+            requirements-dev.txt
+      - name: Install
+        run: python -m pip install -r requirements-dev.txt
+      - name: Test suite (trust boundary, MCP, contract, migration round-trip)
+        working-directory: backend
+        run: python -m pytest tests -q -p no:cacheprovider
+
+  corpus:
+    # A required check of its own. Landing is direct to main, so "required"
+    # means this job is never skipped and a red one means stop and fix it
+    # before anything else lands. A new required corpus (SSRF) joins here.
+    name: Injection corpus
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: |
+            requirements.txt
+            requirements-dev.txt
+      - name: Install
+        run: python -m pip install -r requirements-dev.txt
+      - name: Replay every attack against a compromised-model stub
+        working-directory: backend
+        run: python -m pytest tests/test_injection_corpus.py tests/test_injection_detector.py -q -p no:cacheprovider
+
+  lint:
+    name: Lint, types, and static security analysis
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: |
+            requirements.txt
+            requirements-dev.txt
+      - name: Install
+        run: python -m pip install -r requirements-dev.txt
+      - name: ruff (whole repository)
+        run: ruff check .
+      - name: mypy (trust-boundary modules, strict)
+        working-directory: backend
+        run: mypy
+      - name: bandit (medium severity and above)
+        working-directory: backend
+        run: bandit --quiet --recursive app --severity-level medium
+
+  audit:
+    name: Dependency audit
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+      - name: Install
+        run: python -m pip install -r requirements-dev.txt
+      - name: pip-audit (runtime dependencies)
+        run: pip-audit --requirement requirements.txt --progress-spinner off
+
+  frontend:
+    name: Frontend typecheck and build
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - name: Install
+        run: npm ci
+      - name: Typecheck and build
+        run: npm run build
+
+  migrations:
+    name: Migration round-trip (SQLite and Postgres)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_DB: rvi
+          POSTGRES_USER: rvi
+          POSTGRES_PASSWORD: ci-disposable
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U rvi -d rvi"
+          --health-interval 5s
+          --health-timeout 3s
+          --health-retries 20
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: |
+            requirements.txt
+            requirements-dev.txt
+      - name: Install
+        run: python -m pip install -r requirements-dev.txt
+      - name: "SQLite: upgrade, downgrade to base, upgrade"
+        working-directory: backend
+        env:
+          DATABASE_URL: sqlite:///${{ runner.temp }}/round-trip.sqlite3
+        run: python -m alembic upgrade head && python -m alembic downgrade base && python -m alembic upgrade head
+      - name: "Postgres: upgrade, downgrade to base, upgrade"
+        working-directory: backend
+        env:
+          DATABASE_URL: postgresql+psycopg://rvi:ci-disposable@localhost:5432/rvi
+        run: python -m alembic upgrade head && python -m alembic downgrade base && python -m alembic upgrade head
+
+  images:
+    name: Container build and image scan
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v7
+      # The Compose file refuses to start without a database password. This one
+      # is disposable and never leaves the runner; .env is not in the build context.
+      - name: Disposable Compose password
+        run: printf 'POSTGRES_PASSWORD=ci-only-disposable\n' > .env
+      - name: Validate the Compose file
+        run: docker compose --project-name rvi-ci config --quiet
+      - name: Build the images
+        run: docker compose --project-name rvi-ci build
+      # Fail on known, fixable CRITICAL/HIGH vulnerabilities in an image.
+      - name: Scan the backend image
+        uses: aquasecurity/trivy-action@v0.36.0
+        with:
+          image-ref: rvi-ci-api
+          exit-code: "1"
+          severity: CRITICAL,HIGH
+          ignore-unfixed: true
+      - name: Scan the web image
+        uses: aquasecurity/trivy-action@v0.36.0
+        with:
+          image-ref: rvi-ci-web
+          exit-code: "1"
+          severity: CRITICAL,HIGH
+          ignore-unfixed: true

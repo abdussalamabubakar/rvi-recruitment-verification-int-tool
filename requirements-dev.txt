@@ -1,0 +1,11 @@
+# Development and CI tools. Runtime dependencies live in requirements.txt.
+#
+# Python 3.12, as in the container image: the OCR engine in requirements.txt
+# has no release that installs on 3.13.
+-r requirements.txt
+pytest>=9,<10
+# Pinned exactly, so a local check and CI cannot disagree.
+ruff==0.17.7
+mypy==2.4.1
+bandit>=1.8,<2
+pip-audit>=2.9,<3

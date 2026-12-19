@@ -5,13 +5,17 @@ backend/ai_settings.json
 *.db
 backups/
 *.log
+# Compose loads this automatically when it exists: it is for one machine only.
+docker-compose.override.yml
 
 # Python
+.venv/
+venv/
 __pycache__/
 *.py[cod]
 .pytest_cache/
 .mypy_cache/
-.rpy_cache/
+.ruff_cache/
 
 # Node / builds
 frontend/node_modules/

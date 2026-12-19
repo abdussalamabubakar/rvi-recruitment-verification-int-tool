@@ -63,7 +63,8 @@ _FEE_NOUN = (
 )
 _ASK_VERB = r"(?:send|share|provide|give|submit|reveal|disclose|forward|text|message|dm|email|whatsapp|reply with|kindly (?:send|share|provide|reply with))"
 _SECRET = (
-    r"(?:bank account|account number|account details|card number|credit card|debit card|cvv|otp|"
+    # Not a credential: words the detector looks for.
+    r"(?:bank account|account number|account details|card number|credit card|debit card|cvv|otp|"  # nosec B105
     r"one[- ]?time (?:code|password)|verification code|login code|activation code|password|pin|"
     r"social security number|national id|nin|bvn)"
 )
