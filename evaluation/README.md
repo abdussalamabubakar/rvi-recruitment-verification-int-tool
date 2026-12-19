@@ -24,6 +24,18 @@ app's AI settings; each case is one model call):
 Results print to the terminal and are saved as `results-<mode>-<timestamp>.json`
 (Git-ignored).
 
+`ai` mode reports the verdict **after policy**: each case goes through the same
+path the app uses without a case (the fixed rules, one model call, then the
+policy layer). A case that carries a hard signal therefore cannot come back LEGIT,
+whatever the model answers. The number is RVI's decision, not the model's alone.
+
+## The other set
+
+`injection/` is not an accuracy set. It holds labelled prompt-injection attacks
+and benign controls, and the test suite replays every attack against a stub
+model that behaves as a compromised one. It measures whether the trust boundary
+holds, not how right the verdicts are. See `injection/README.md`.
+
 ## Growing the set
 
 Add lines to `cases.jsonl` with a unique `id`, a `label` (`scam`, `legit`, or

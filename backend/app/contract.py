@@ -11,7 +11,8 @@ the contract is REJECTED, never repaired:
 
 Only transport wrappers are tolerated: reasoning ``<think>`` blocks and a
 single markdown fence around the JSON. A rejection is recorded as evidence and
-the case keeps its deterministic result (see ``services.run_model_stage``).
+the case keeps its deterministic result (see ``services._run_model`` and
+``services._persist_outcome``).
 
 The field set is the published verdict contract and is additive-only: new
 fields may be added, existing ones are never renamed or removed.

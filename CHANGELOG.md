@@ -92,10 +92,10 @@ code. In short: the model proposes, and RVI decides what of it may stand.
   German, Russian, Chinese, and Hausa.
 - Prompt-injection regression corpus in `evaluation/injection/`: 64 labelled
   cases (direct, declare-legit, delimiter-breaking, schema-smuggling, encoded,
-  twelve languages; arriving as the submitted message, a fetched page title,
-  text read from a screenshot, or a claim added after the first verdict) plus
-  benign controls. The suite replays every attack against a stub model that
-  behaves as a fully compromised one.
+  eleven languages beyond English; arriving as the submitted message, a fetched
+  page title, text read from a screenshot, or a claim added after the first
+  verdict) plus benign controls. The suite replays every attack against a stub
+  model that behaves as a fully compromised one.
 - The test suite covers the boundary end to end with a deliberately hostile
   stub model, plus a migration round-trip test (199 tests and 332 subtests).
 - Each verdict records what produced it: schema version, prompt hash,
@@ -105,6 +105,22 @@ code. In short: the model proposes, and RVI decides what of it may stand.
 - Hard rules: an employer describing its own payroll ("we will deposit the
   funds") no longer trips the money-movement signal, and "forward this
   payment" is now caught.
+- Continuous integration on every push, all offline: the backend suite and the
+  injection corpus as separate checks, `ruff`, strict `mypy` on the
+  trust-boundary modules, `bandit`, a dependency audit, the frontend typecheck
+  and build, the migration round-trip on SQLite and Postgres, and a container
+  build with a Trivy scan of both images. The same `ruff` and `mypy` settings
+  are in the repository.
+- The README, `SECURITY.md` and `docs/ARCHITECTURE.md` now describe the trust
+  boundary, what leaves the machine, and what the boundary does not protect
+  against.
+- **Fixed:** the landing page said a screenshot was processed in memory and
+  then dropped. It is not. A screenshot is saved with its case in the local
+  database and sent to the provider configured in the app. The FAQ now says
+  so.
+- Python 3.12 is required to install the OCR engine; it has no release for
+  3.13. The container image and CI use 3.12.
+
 ## 1.0.0 — 2026-10-18
 
 First open-source release of RVI — Recruitment Verification & Intelligence.
