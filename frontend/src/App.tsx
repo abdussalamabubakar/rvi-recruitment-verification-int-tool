@@ -102,7 +102,8 @@ export default function App() {
   async function refresh(id?:string) {
     try {
       const response = await fetch(id ? API + "/investigations/" + id : `${API}/investigations?offset=0&limit=50&archived=${showArchived}`);
-      if (!response.ok) throw new Error("Could not reach the RVI servers. Check your connection and try again.");
+      // Self-hosted: there are no RVI servers. The app on this machine is not answering.
+      if (!response.ok) throw new Error("Could not reach the app. Check that it is running, then try again.");
       const data = await response.json();
       if (id) {
         setActive(data);
@@ -242,8 +243,11 @@ export default function App() {
         });
       }
       if (!response.ok) {
-        const body = await response.json();
-        throw new Error(body.detail?.[0]?.msg || body.detail || "Could not create the investigation.");
+        // An error from the edge is an HTML page, not the API's JSON.
+        let detail: unknown = "";
+        try { detail = (await response.json()).detail; } catch { /* not JSON */ }
+        const reason = typeof detail === "string" ? detail : Array.isArray(detail) ? detail[0]?.msg : "";
+        throw new Error(reason || "Could not create the investigation. Check that the app is running, then try again.");
       }
       const result = await response.json() as Investigation;
       setMessage(""); setCaseLabel(""); setImage(null); setActive(result); await refresh();

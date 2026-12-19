@@ -168,6 +168,12 @@ jobs:
         run: docker compose --project-name rvi-ci config --quiet
       - name: Build the images
         run: docker compose --project-name rvi-ci build
+      # nginx reads its configuration only when it starts, so a broken one
+      # would pass the build and fail later as a container that keeps restarting.
+      # It also resolves the upstream name while loading, and this container is
+      # not on the Compose network, so give the name an address for the test.
+      - name: Check the web server configuration
+        run: docker run --rm --add-host api:127.0.0.1 rvi-ci-web nginx -t
       # Fail on known, fixable CRITICAL/HIGH vulnerabilities in an image.
       - name: Scan the backend image
         uses: aquasecurity/trivy-action@v0.36.0

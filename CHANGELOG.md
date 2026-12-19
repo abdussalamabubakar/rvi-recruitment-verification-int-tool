@@ -120,6 +120,17 @@ code. In short: the model proposes, and RVI decides what of it may stand.
   so.
 - Python 3.12 is required to install the OCR engine; it has no release for
   3.13. The container image and CI use 3.12.
+- **Fixed:** on the Compose stack, the web server refused any request larger
+  than 1 MB before the API could see it. A phone-sized screenshot (1.4 MB, for
+  example) could not be verified, although the API accepts images up to 8 MB.
+  The limit now covers what the API accepts, and an oversized image is still
+  refused by the API with its own message.
+- **Fixed:** an error page from the web server reached the app as a raw script
+  error. The app now says the investigation could not be created and to check
+  that the app is running. It also no longer tells a self-hoster to check
+  their connection because it "could not reach the RVI servers": there are no
+  RVI servers.
+- CI checks the web server's configuration after building it.
 
 ## 1.0.0 — 2026-10-18
 
