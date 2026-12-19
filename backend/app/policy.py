@@ -25,7 +25,9 @@ never "this is fraud".
 """
 from __future__ import annotations
 
+from collections.abc import Iterable
 from dataclasses import dataclass, field
+from typing import Any
 
 from . import contract, rules
 from .evidence import extract_citations, strip_unknown_citations
@@ -86,10 +88,11 @@ class PolicyDecision:
     final_verdict: str | None
     final_risk: int | None
     floor: int
-    floor_sources: list[dict] = field(default_factory=list)
-    actions: list[dict] = field(default_factory=list)
+    floor_sources: list[dict[str, Any]] = field(default_factory=list)
+    actions: list[dict[str, Any]] = field(default_factory=list)
     display: bool = True
-    clean: dict = field(default_factory=lambda: {"reasons": [], "red_flags": [], "green_flags": []})
+    # The model's lists with citations to evidence it was never given removed.
+    clean: dict[str, list[str]] = field(default_factory=lambda: {"reasons": [], "red_flags": [], "green_flags": []})
     citations: list[str] = field(default_factory=list)
     hard_signals: list[str] = field(default_factory=list)
 
@@ -102,7 +105,7 @@ class PolicyDecision:
         """True when policy changed the verdict itself, not only a number."""
         return any(action["action"] == "downgrade_verdict" for action in self.actions)
 
-    def record(self) -> dict:
+    def record(self) -> dict[str, Any]:
         """The JSON-able decision record stored with the verdict."""
         return {
             "policy_version": POLICY_VERSION,
@@ -140,7 +143,7 @@ class PolicyDecision:
                 parts.append(f"citations to evidence that was never provided were removed ({', '.join(action['ids'])})")
         return "RVI policy adjustment: " + "; ".join(parts) + "."
 
-    def final_fields(self, proposal: contract.VerdictV1) -> dict:
+    def final_fields(self, proposal: contract.VerdictV1) -> dict[str, Any]:
         """The verdict's text fields as they are stored.
 
         Normally the model's own. When policy overrode its verdict, the fields
@@ -148,7 +151,7 @@ class PolicyDecision:
         RVI's, the reason for the override comes first, and each hard signal is
         listed as a red flag so the list is never empty under such a verdict.
         """
-        fields = {
+        fields: dict[str, Any] = {
             "summary": proposal.summary,
             "reasons": list(self.clean["reasons"]),
             "red_flags": list(self.clean["red_flags"]),
@@ -177,7 +180,7 @@ class PolicyDecision:
         return fields
 
 
-def rule_floor(rule_ids) -> tuple[int, list[dict]]:
+def rule_floor(rule_ids: Iterable[str]) -> tuple[int, list[dict[str, Any]]]:
     """The highest floor among the hard signals that fired, and which ones set it."""
     sources: dict[str, int] = {}
     for rule_id in rule_ids:
@@ -204,7 +207,7 @@ SUPERSEDED_NOTE = (
 )
 
 
-def superseded_by(verdict: str | None, risk_score: int | None, hard_rule_ids) -> str | None:
+def superseded_by(verdict: str | None, risk_score: int | None, hard_rule_ids: Iterable[str]) -> str | None:
     """Why a stored verdict no longer stands, or None while it still does.
 
     ``hard_rule_ids`` are every hard signal on the case now, not only the ones
@@ -222,7 +225,7 @@ def decide(
     proposal: contract.VerdictV1 | None,
     *,
     floor: int,
-    floor_sources: list[dict],
+    floor_sources: list[dict[str, Any]],
     known_ids: set[str],
     supporting_ids: set[str],
     canary_leaked: bool = False,
@@ -247,7 +250,7 @@ def decide(
     if proposal is None:
         return PolicyDecision(final_verdict=None, final_risk=None, floor=floor, floor_sources=floor_sources)
 
-    actions: list[dict] = []
+    actions: list[dict[str, Any]] = []
     clean: dict[str, list[str]] = {}
     removed_all: list[str] = []
     cited: list[str] = []

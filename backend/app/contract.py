@@ -20,7 +20,7 @@ from __future__ import annotations
 
 import json
 import re
-from typing import Annotated, Literal
+from typing import Annotated, Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
@@ -77,22 +77,22 @@ class VerdictV1(_Strict):
     report: str | None = Field(default=None, min_length=1, max_length=MAX_REPORT_CHARS)
 
 
-def _nullable(schema: dict) -> dict:
+def _nullable(schema: dict[str, Any]) -> dict[str, Any]:
     return {"anyOf": [schema, {"type": "null"}]}
 
 
-def _string(max_length: int) -> dict:
+def _string(max_length: int) -> dict[str, Any]:
     return {"type": "string", "minLength": 1, "maxLength": max_length}
 
 
-def _strings(max_items: int, max_length: int) -> dict:
+def _strings(max_items: int, max_length: int) -> dict[str, Any]:
     return {"type": "array", "items": _string(max_length), "maxItems": max_items}
 
 
 # Hand-written rather than dumped from the model so it is readable, reviewable,
 # and in the flat "everything required, nullable via anyOf" shape that strict
 # structured-output modes expect. test_contract keeps it in step with VerdictV1.
-VERDICT_JSON_SCHEMA: dict = {
+VERDICT_JSON_SCHEMA: dict[str, Any] = {
     "$schema": "https://json-schema.org/draft/2020-12/schema",
     "title": "rvi_verdict_v1",
     "type": "object",
@@ -149,11 +149,11 @@ def extract_json_payload(text: str) -> str:
     return cleaned
 
 
-def _reject_constant(name: str):
+def _reject_constant(name: str) -> None:
     raise ContractViolation(f"non-standard JSON constant {name} is not allowed")
 
 
-def _reject_duplicate_keys(pairs: list[tuple[str, object]]) -> dict:
+def _reject_duplicate_keys(pairs: list[tuple[str, object]]) -> dict[str, Any]:
     seen: set[str] = set()
     for key, _value in pairs:
         if key in seen:
@@ -216,7 +216,7 @@ def parse_model_output(text: str) -> VerdictV1:
         raise ContractViolation(describe_validation_error(exc)) from None
 
 
-def response_format() -> dict:
+def response_format() -> dict[str, Any]:
     """The structured-output request body for providers that honour it."""
     return {
         "type": "json_schema",

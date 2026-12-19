@@ -22,6 +22,7 @@ from __future__ import annotations
 
 import re
 from dataclasses import dataclass, field
+from typing import Any
 
 USER_REPORTED = "USER_REPORTED"
 OBSERVED = "OBSERVED"
@@ -61,7 +62,7 @@ class EvidenceBlock:
     provenance: str
     text: str
     kind: str = "rule"
-    ref: dict = field(default_factory=dict)  # maps the block to stored rows; never sent to the model
+    ref: dict[str, Any] = field(default_factory=dict)  # maps the block to stored rows; never sent to the model
     truncated: int = 0
     controls_removed: int = 0
 
@@ -82,7 +83,7 @@ def _truncate(text: str, limit: int) -> tuple[str, int]:
     return text[:limit] + f"\n…[truncated: {omitted} more characters not shown]", omitted
 
 
-def make_block(index: int, label: str, provenance: str, text: str, *, kind: str = "rule", ref: dict | None = None) -> EvidenceBlock:
+def make_block(index: int, label: str, provenance: str, text: str, *, kind: str = "rule", ref: dict[str, Any] | None = None) -> EvidenceBlock:
     """Build one block from untrusted text: escaped, then capped."""
     if provenance not in PROVENANCES:
         raise ValueError(f"unknown provenance {provenance!r}")
