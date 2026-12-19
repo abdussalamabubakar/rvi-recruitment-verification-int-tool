@@ -945,7 +945,11 @@ def _persist_outcome(session: Session, investigation: Investigation, outcome: Mo
         session.flush()
         return "model output discarded: the integrity probe was repeated"
 
-    assert outcome.proposal is not None and outcome.decision is not None
+    # An explicit check, not an assert: an assert is removed under `python -O`,
+    # and this guard is what keeps anything without a validated proposal from
+    # being stored as a verdict.
+    if outcome.proposal is None or outcome.decision is None:
+        raise RuntimeError("a model outcome marked ok carries no validated proposal")
     proposal, decision = outcome.proposal, outcome.decision
     fields = decision.final_fields(proposal)
     notice = decision.notice(proposal.verdict, proposal.risk_score)
